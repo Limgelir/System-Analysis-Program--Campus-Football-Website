@@ -19,6 +19,10 @@ module.exports = async ({ t, pool, state, request, expectStatus }) => {
       const [[memberships]]=await c.query('SELECT COUNT(*) n FROM referee_competition_memberships');assert.equal(memberships.n,0);
       await c.query('DROP TABLE referee_competition_memberships');
       await c.query('DROP TABLE competition_discipline_events');
+      for(const table of ['edition_match_rulings','edition_fixture_tags','edition_team_links','edition_terms','edition_versions','competition_editions']){
+        const [[row]]=await c.query(`SELECT COUNT(*) n FROM ${table}`);assert.equal(row.n,0);
+        await c.query(`DROP TABLE ${table}`);
+      }
       const before = await snapshot();
       await require('./removeEmptyImportSchema.cjs')(c);
       // 0031 allows multiple approvals per application; reconstruct the original 0013 index before removing it.

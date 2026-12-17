@@ -5,8 +5,8 @@
     <template v-else><p class="hint">根据当前正式报告和未完成赛程顺序预计；前场未提交报告、改期或报告更正可能改变名单，请赛前刷新核对。</p>
       <p v-if="data.needs_review" class="error">本场球队有停赛执行异常，请管理员核对。</p>
       <div v-for="team in data.teams" :key="team.id"><strong>{{ team.name }}</strong>
-        <p v-if="!data.suspensions.some(p=>p.team_id===team.id)">当前预计无停赛球员</p>
-        <p v-for="p in data.suspensions.filter(p=>p.team_id===team.id)" :key="p.key">{{ p.jersey_number }}号 {{ p.player_name }} · {{ p.reason }} · 本场前剩余 {{ p.remaining_before }} 场</p>
+        <p v-if="!data.suspensions.some(p=>p.team_id===team.id)">当前预计无停赛人员</p>
+        <p v-for="p in data.suspensions.filter(p=>p.team_id===team.id)" :key="p.key">{{ p.is_manager ? "领队" : p.jersey_number + "号" }} {{ p.player_name }} · {{ p.reason }} · 本场前剩余 {{ p.remaining_before }} 场</p>
       </div><button @click="load">刷新停赛名单</button>
     </template>
   </template>

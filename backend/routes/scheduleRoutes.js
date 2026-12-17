@@ -7,10 +7,11 @@ const { ensureViewerCanReadReport } = require('../utils/reportAccess');
 const { publicErrorMessage } = require('../utils/publicError');
 const {sendCsv} = require('../utils/listQuery');
 const scheduleImports = require('../services/scheduleImportService');
+const missingMainReports = require('../services/missingMainReports');
 const importUpload = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 6, fieldSize: 100000 } }).single('file');
-const importResult = work => async (req, res) => {
+const importResult = (work, failureMessage = '赛程导入失败') => async (req, res) => {
   try { res.json({ success: true, data: await work(req) }); }
-  catch (e) { const status = e.statusCode || 500; res.status(status).json({ success: false, message: publicErrorMessage(e, '赛程导入失败', status) }); }
+  catch (e) { const status = e.statusCode || 500; res.status(status).json({ success: false, message: publicErrorMessage(e, failureMessage, status) }); }
 };
 router.get('/import-template', requireAdmin, (req, res, next) => {
   res.download(require('node:path').resolve(__dirname, '../../赛程导入模板.xlsx'), '赛程导入模板.xlsx', error => { if (error) next(error); });
@@ -23,6 +24,18 @@ router.post('/import-preview', requireAdmin, (req, res, next) => {
 }));
 router.post('/import-confirm', requireAdmin, importResult(req => scheduleImports.confirm(req.body, req.user)));
 
+router.get('/missing-main-reports', requireAdmin, importResult(
+  req => missingMainReports.list(req.query.season_id), '读取主裁报告催交清单失败'));
+router.get('/missing-main-reports/export', requireAdmin, async (req, res) => {
+  try {
+    const {selected_season, items} = await missingMainReports.list(req.query.season_id);
+    res.attachment(`主裁报告催交清单-${selected_season?.season_code || '当前'}.xlsx`).send(missingMainReports.workbook(items));
+  } catch (e) {
+    const status = e.statusCode || 500;
+    res.status(status).json({success:false, message:publicErrorMessage(e, '导出主裁报告催交清单失败', status)});
+  }
+});
+
 router.get('/workbench',requireAdmin,async(req,res)=>{
   try{res.json({success:true,data:await scheduleService.workbench(req.query.season_id)});}
   catch(e){res.status(e.statusCode||500).json({success:false,message:publicErrorMessage(e,'读取工作台失败',e.statusCode||500)});}
@@ -32,7 +45,7 @@ router.get('/export',requireAdmin,async(req,res)=>{
     const {schedules}=await scheduleService.listAdminSchedules({...req.query,seasonId:req.query.season_id,exporting:true});
     const roles=require('../utils/officialAssignments').ROLES;
     sendCsv(res,['赛季','比赛类型','裁判安排','日期','比赛时间','比赛场地','场序','主队','客队',...roles.flatMap(r=>[r.label+'姓名',r.label+'来源']),'裁判员报告','裁判监督报告'],
-      schedules.map(s=>[s.season_name,s.match_type,s.futsal?'五人制':'普通',s.match_date,require('../utils/matchTime').displayMatchTime(s.match_time,s.match_end_time),require('../utils/matchVenue').displayVenue(s),s.field_order,s.team_a_name_snapshot,s.team_b_name_snapshot,...roles.flatMap(r=>{
+      schedules.map(s=>[s.season_name,s.match_type,s.futsal?'五人制':'普通',s.postponement_status==='pending'?'延期，时间待定':s.postponement_status==='rescheduled'?s.match_date+'（补赛）':s.match_date,require('../utils/matchTime').displayMatchTime(s.match_time,s.match_end_time),require('../utils/matchVenue').displayVenue(s),s.field_order,s.team_a_name_snapshot,s.team_b_name_snapshot,...roles.flatMap(r=>{
         if(r.code==='supervisor'&&!s.supervisor_required)return ['无需裁判监督',''];
         if(r.code==='fourth'&&!s.fourth_required)return ['无需第四官员',''];
         if(!require('../utils/officialRequirements').roleRequired(s,r.code))return ['不适用',''];
@@ -78,6 +91,30 @@ function parseScheduleId(value) {
   return scheduleId;
 }
 
+
+router.get('/:id/completion-history',requireAdmin,importResult(req=>require('../services/matchCompletionService').history(parseScheduleId(req.params.id)), '读取完赛确认记录失败'));
+router.post('/completions',requireAuth,async (req,res) => {
+  try {
+    const data=await require('../services/matchCompletionService').change(req.body || {},req.user);
+    res.json({success:true,data});
+  } catch (error) {
+    const status=error.statusCode || 500;
+    if (status===500) safeLog('match_completion_failed',error);
+    res.status(status).json({success:false,code:error.code,message:publicErrorMessage(error,'保存完赛确认失败',status)});
+  }
+});
+const postponements = require('../services/postponementService');
+router.get('/:id/postponements',requireAdmin,importResult(req=>postponements.history(parseScheduleId(req.params.id)), '读取延期记录失败'));
+router.post('/:id/postponements',requireAdmin,async(req,res)=>{
+  try {
+    const data = await postponements.change(parseScheduleId(req.params.id),req.body || {},req.user);
+    res.json({success:true,data});
+  } catch (e) {
+    const status=e.statusCode || (e.code==='ER_LOCK_DEADLOCK' || e.code==='ER_LOCK_WAIT_TIMEOUT' ? 409 : 500);
+    if (status===500) safeLog('postponement_failed',e);
+    res.status(status).json({success:false,code:e.code,message:publicErrorMessage(e,status===409?'赛程正在变更，请刷新后重试':'登记延期失败',status),data:e.details});
+  }
+});
 
 function buildPhase3Meta(extra = {}) {
   return {
@@ -231,6 +268,7 @@ router.get('/my-assignments', requireReferee, async (req, res) => {
       data: schedules,
       meta: buildPhase3Meta({
         list_scope: 'referee-self',
+        postponed_assignments: await postponements.refereeChanges(refereeId),
         referee_id: refereeId
       })
     });
@@ -365,7 +403,7 @@ router.delete('/:scheduleId', requireAdmin, async (req, res) => {
       message: '赛程删除成功',
       data: result,
       meta: buildPhase3Meta({
-        delete_rule: 'before-kickoff-only'
+        delete_rule: result.delete_rule
       })
     });
   } catch (error) {

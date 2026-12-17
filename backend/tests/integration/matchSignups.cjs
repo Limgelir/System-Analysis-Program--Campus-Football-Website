@@ -112,6 +112,8 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
     for(const check of checks){const [[r]]=await pool.query(check.sql);assert.equal(r.issue_count,0,check.name);}
     const c=await pool.getConnection();try{await c.beginTransaction();await c.execute("UPDATE referee_match_signups SET intentions=JSON_ARRAY('main','main') WHERE schedule_id=? AND referee_id=?",[match.id,refs[0].id]);for(const check of checks){const [[r]]=await c.query(check.sql);assert.ok(r.issue_count>0,check.name);}}finally{await c.rollback();c.release();}
   });
+  await require('./matchCompletion.cjs')({t,pool,admin,base,season,refs,date,call,detail,request,expectStatus});
+  await require('./schedulePostponements.cjs')({t, pool, admin, base, refs, date, call, save, record, detail, request, expectStatus});
   await t.test('开球前报告开始不关闭报名且仍可调整选派；结束/停用赛季和跨赛季均禁止报名',async()=>{
     await pool.execute('UPDATE match_reports SET main_report_started_at=NOW() WHERE schedule_id=?',[other.id]);
     const row=await save(refs[0],other.id,['fourth']);assert.equal(row.signup_status,'active');

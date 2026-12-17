@@ -5,7 +5,7 @@ const rules = require('../utils/playerRules');
 
 async function effectiveBatch(teamId, date = businessDate(), c = pool) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(new Date(`${date}T00:00:00Z`).getTime()) || new Date(`${date}T00:00:00Z`).toISOString().slice(0,10) !== date) throw rules.businessError('比赛日期不正确');
-  const [[batch]] = await c.execute(`SELECT id,team_id,season_id,version_no,effective_from,source_type,uploaded_at,approved_at,metadata_snapshot FROM team_roster_batches
+  const [[batch]] = await c.execute(`SELECT id,team_id,season_id,application_id,version_no,effective_from,source_type,uploaded_at,approved_at,metadata_snapshot FROM team_roster_batches
     WHERE team_id=? AND (effective_from<=? OR effective_from IS NULL)
     ORDER BY effective_from DESC,version_no DESC,id DESC LIMIT 1`, [teamId,date]);
   return batch || null;
@@ -14,6 +14,7 @@ async function roster(batchId, { currentProfile = false, rawTags = false, connec
   const [rows] = await connection.execute(`SELECT p.id,p.roster_batch_id,p.team_id,p.player_account_id,p.import_person_id,p.jersey_number,
     ${currentProfile ? 'COALESCE(a.name,p.player_name)' : 'p.player_name'} AS player_name,
     ${currentProfile ? 'a.college' : "JSON_UNQUOTE(JSON_EXTRACT(p.profile_snapshot,'$.college'))"} AS college,
+    ${currentProfile ? 'a.gender' : "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(p.profile_snapshot,'$.gender')), 'null')"} AS gender,
     p.is_captain,p.is_goalkeeper,p.is_foreign,
     ${rawTags ? 'p.is_sports_training' : 'IF(COALESCE(c.enable_sports_training,1),p.is_sports_training,0)'} AS is_sports_training,
     ${rawTags ? 'p.is_football_specialty' : 'IF(COALESCE(c.enable_football_specialty,0),p.is_football_specialty,0)'} AS is_football_specialty,p.remark,p.created_at

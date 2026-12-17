@@ -51,6 +51,17 @@ async function protectedLogin({ role, identifier, password, ip, verify }) {
       // 仅认证失败计入失败次数；数据库等内部故障不得伪装成密码错误。
       if (!['学号或密码错误','账号已停用，请联系管理员','管理员账号或密码错误'].includes(error.message)) throw error;
     }
+    if(user && role!=='admin'){
+      const identity=require('./accountIdentityService');
+      if(await identity.root(c,role,user.id)!==user.id) user=null;
+      else {
+        const [[state]]=await c.execute('SELECT dormant_at,inactivity_warned_at FROM '+identity.table(role)+' WHERE id=? FOR UPDATE',[user.id]);
+        if(state.dormant_at || state.inactivity_warned_at){
+          await c.execute('UPDATE '+identity.table(role)+' SET is_active=1,dormant_at=NULL,inactivity_warned_at=NULL WHERE id=?',[user.id]);
+          if(state.dormant_at){await identity.log(c,role,user.id,'wake');user.is_active=true;}
+        }
+      }
+    }
     if (user && Number(user.id) !== Number(account?.id)) throw loginError(409,'账号资料刚刚变化，请重试登录');
     if (!user) {
       let locked = false;

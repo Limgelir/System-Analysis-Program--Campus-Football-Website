@@ -1,3 +1,5 @@
+import { installErrorFeedback } from './errorFeedback.js'
+
 // No drafts are persisted: credentials, reports and private roster data stay in memory.
 const drafts = new Map()
 const snapshot = value => JSON.stringify(value, (_key, item) => typeof File !== 'undefined' && item instanceof File ? [item.name, item.size, item.lastModified] : item)
@@ -42,6 +44,7 @@ export function installInteraction(app, router) {
     input.setAttribute('aria-describedby', [...described].join(' '))
   }
   document.addEventListener('invalid', event => showFieldError(event.target), true)
+  installErrorFeedback(router)
   document.addEventListener('input', event => {
     const input = event.target
     if (!input.matches('input,select,textarea') || !input.hasAttribute('aria-invalid')) return

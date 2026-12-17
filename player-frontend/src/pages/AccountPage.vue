@@ -1,5 +1,6 @@
 <template>
   <div v-if="session.player" class="content account-content"><span class="eyebrow">球员账号</span><h1>账号设置</h1><p class="muted">球员编号 {{ session.player.id }} · 账号历史随球员编号保留。</p>
+    <RouterLink v-if="!session.player.must_change_password" to="/identities">关联旧账号或切换办理身份</RouterLink>
     <div v-if="session.player.must_change_password" class="notice" role="status">管理员已重置密码，请先用临时密码设置新密码。</div>
     <div v-if="error" class="error" role="alert">{{ error }} <button v-if="conflict" :disabled="busy" @click="reload">刷新最新资料</button></div><div v-if="success" class="notice" role="status">{{ success }}</div>
     <div class="settings-grid">

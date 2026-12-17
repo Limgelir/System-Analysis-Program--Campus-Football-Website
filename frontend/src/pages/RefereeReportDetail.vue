@@ -1,5 +1,5 @@
 <template>
-  <div class="detail-container" v-draft="{ value: { form, selectedFourthOfficialFile, revisionReason }, ready: !loading, resetKey: report }">
+  <div class="detail-container" v-draft="{ value: { form, images:sheetImages.map(item=>item.path || item.url), revisionReason }, ready: !loading, resetKey: report }">
     <div class="header-bar">
       <div class="referee-header-left">
         <img class="brand-logo-sm" :src="logoUrl" alt="徽标" />
@@ -114,7 +114,11 @@
           <div v-if="canEditMainSection" class="mode-chip editable">可编辑</div>
         </div>
         <div class="section-tip">裁判员区包含比分、执法数据、进球说明、红黄牌明细与{{ recordSheetLabel }}图片。</div>
+        <button v-if="isAdminPage || (canEditMainSection && viewerRoleCode==='main')" class="btn-secondary" type="button" :disabled="writeBusy || !!revisionSection" @click="groupOpen=true">粘贴裁判群报</button>
+        <GroupReportDialog v-if="groupOpen" :schedule="schedule" :form="form" :rosters="teamRosters" :managers="teamManagers" :admin="isAdminPage" :sections="sections" :initial-text="groupText"
+          @close="closeGroup" @applied="fillGroup" @published="publishedGroup" @transferred="groupTransferred" />
 
+        <p v-if="schedule.completion?.score" class="status-note">手工登记 {{ formatScore(schedule.completion.score) }}</p>
         <fieldset class="readonly-fieldset" :disabled="!canEditMainSection || writeBusy">
           <div class="form-group">
             <label for="report-forfeit-side">弃权方</label>
@@ -140,12 +144,12 @@
 
           <div v-if="!isForfeit" class="form-row">
             <div class="form-group">
-              <label>主队点球战得分</label>
-              <input type="number" min="0" max="30" step="1" v-model.number="form.home_penalty_score" @input="handlePenaltyScoreChange('home_penalty_score', '主队点球大战得分')" />
+              <label for="report-home-penalty">主队点球战得分</label>
+              <input id="report-home-penalty" type="number" min="0" max="30" step="1" v-model.number="form.home_penalty_score" @input="handlePenaltyScoreChange('home_penalty_score', '主队点球大战得分')" />
             </div>
             <div class="form-group">
-              <label>客队点球战得分</label>
-              <input type="number" min="0" max="30" step="1" v-model.number="form.away_penalty_score" @input="handlePenaltyScoreChange('away_penalty_score', '客队点球大战得分')" />
+              <label for="report-away-penalty">客队点球战得分</label>
+              <input id="report-away-penalty" type="number" min="0" max="30" step="1" v-model.number="form.away_penalty_score" @input="handlePenaltyScoreChange('away_penalty_score', '客队点球大战得分')" />
             </div>
           </div>
 
@@ -302,7 +306,7 @@
           </div>
 
           <div class="subsection">
-            <h4>红黄牌明细</h4><p class="section-tip">两黄罚下请选择“两黄变红”；可保留第一张黄牌的时间记录，停赛累计会自动忽略该球员本场黄牌，仅计1张红牌。</p>
+            <h4>红黄牌明细</h4><p class="section-tip">两黄罚下请选择“两黄变红”；可保留第一张黄牌的时间记录，停赛累计会自动忽略该人员本场黄牌，仅计1张红牌。</p>
             <div v-for="(card, index) in form.cards" :key="card._rowKey" class="card-item">
               <div class="form-row">
                 <div class="form-group">
@@ -313,9 +317,10 @@
                   </select>
                 </div>
                 <div class="form-group">
-                  <label>球员</label>
-                  <select v-model.number="card.team_player_id">
-                    <option :value="null">请选择球员</option>
+                  <label>吃牌人员</label>
+                  <select :value="card.manager_key || card.team_player_id || ''" @change="selectCardPerson(card,$event.target.value)">
+                    <option value="">请选择球员或领队</option>
+                    <option v-for="m in cardManagers(card)" :key="m.key" :value="m.key">领队 · {{ m.player_name }}</option>
                     <option v-for="player in getRosterOptions(card.team_id)" :key="player.id" :value="player.id">
                       {{ player.label }}
                     </option>
@@ -344,44 +349,35 @@
 
         <div class="subsection">
           <h4>{{ recordSheetLabel }}</h4>
-          <div class="tip">{{ recordSheetLabel }}图片单独上传；管理员与只读查看者可预览与放大查看。</div>
-          <div v-if="report.fourth_official_image_path" class="upload-preview">
-            <div class="upload-meta">已上传文件：{{ fourthOfficialImageName || recordSheetLabel + "图片" }}</div>
+          <p v-if="canEditImage" class="tip">{{ revisionSection==='image'?'保存修订后更新图片。':'照片随裁判员报告一起保存或提交。' }}可分次选择 JPG／PNG，最多 10 张，每次新增合计不超过 10 MB。</p>
+          <div v-for="(item,i) in sheetImages" :key="item.path || item.url" class="upload-preview">
+            <div class="upload-meta">{{ i+1 }} · {{ item.file ? '待保存 · '+item.file.name : '已保存' }}</div>
+            <img v-if="item.url" :src="item.url" :alt="recordSheetLabel+'第'+(i+1)+'张'" class="preview-image" @click="openImagePreview(item.url)" />
+            <span v-else>预览读取失败</span>
             <div class="preview-actions">
-              <button type="button" class="btn-secondary" @click="openImagePreview">点击放大</button>
-              <a :href="fourthOfficialImageUrl" target="_blank" rel="noopener noreferrer" class="preview-link">打开原图</a>
+              <button v-if="item.url" class="btn-secondary" type="button" @click="openImagePreview(item.url)">点击放大</button>
+              <button v-if="canEditImage" class="btn-secondary" type="button" :disabled="writeBusy" @click="dropSheetImage(i)">移除第 {{ i+1 }} 张</button>
             </div>
-            <img :src="fourthOfficialImageUrl" :alt="recordSheetLabel + '预览'" class="preview-image" @click="openImagePreview" />
           </div>
-          <div v-else class="upload-empty">当前尚未上传{{ recordSheetLabel }}图片。</div>
-
+          <p v-if="!sheetImages.length" class="upload-empty">暂无{{ recordSheetLabel }}图片。</p>
           <div v-if="canEditImage" class="upload-actions">
-            <div v-if="imageRemovalPending" class="revision-confirmation" role="alertdialog" aria-label="确认移除当前图片">
-              <p>确认从当前报告移除{{ recordSheetLabel }}图片吗？历史版本中的图片仍保留。</p>
-              <button class="btn-primary" @click="removeFourthOfficialImage(true)" :disabled="fourthOfficialRemoving">确认移除当前图片</button>
-              <button class="btn-secondary" @click="imageRemovalPending = false" :disabled="fourthOfficialRemoving">保留当前图片</button>
-            </div>
-            <input
-              ref="fourthOfficialImageInput"
-              class="upload-input"
-              type="file"
-              :disabled="writeBusy"
-              accept="image/png,image/jpeg,image/jpg"
-              @change="handleFourthOfficialFileChange"
-            />
-            <div v-if="selectedFourthOfficialFileName" class="upload-meta">待上传：{{ selectedFourthOfficialFileName }}</div>
-            <div class="form-actions">
-              <button type="button" class="btn-secondary" @click="uploadFourthOfficialImage" :disabled="writeBusy || !selectedFourthOfficialFile">{{ report.fourth_official_image_path ? "替换" + recordSheetLabel : "上传" + recordSheetLabel }}</button>
-              <button type="button" class="btn-secondary" @click="removeFourthOfficialImage" :disabled="writeBusy || !report.fourth_official_image_path">删除{{ recordSheetLabel }}</button>
-            </div>
+            <label>添加{{ recordSheetLabel }}图片<input ref="fourthOfficialImageInput" class="upload-input" type="file" multiple
+              :disabled="writeBusy" accept="image/png,image/jpeg" @change="handleFourthOfficialFileChange" /></label>
+            <button v-if="revisionSection==='image'" class="btn-primary" :disabled="writeBusy" @click="writeReportBundle('revise-images')">保存图片修订</button>
           </div>
         </div>
 
+        <div v-if="uploadPercent !== null" role="status">
+          <progress max="100" :value="uploadPercent" /> {{ uploadPercent === 100 ? '图片已上传，正在等待服务器保存' : '正在上传图片 '+uploadPercent+'%' }}
+        </div>
+        <div v-if="pendingWrite" role="status">{{ reportNotice }}
+          <button type="button" class="btn-secondary" :disabled="saving" @click="retryWriteCheck">重新核对保存结果</button>
+        </div>
         <div class="form-actions" v-if="canEditMainSection">
           <button v-if="revisionSection === 'main'" class="btn-primary" @click="saveAdminRevision" :disabled="writeBusy">保存裁判员区修订（保留当前状态）</button>
           <template v-else>
-            <button class="btn-primary" @click="saveMainReport" :disabled="writeBusy">保存裁判员区</button>
-            <button class="btn-primary" @click="submitMainReport" :disabled="writeBusy || report.main_report_status === 'submitted'">提交裁判员区</button>
+            <button class="btn-primary" @click="writeReportBundle('save')" :disabled="writeBusy">保存裁判员区</button>
+            <button class="btn-primary" @click="writeReportBundle('submit')" :disabled="writeBusy || report.main_report_status === 'submitted'">提交裁判员区</button>
           </template>
         </div>
       </div>
@@ -436,6 +432,7 @@
 </template>
 
 <script>
+import { formatCompletionScore } from '../utils/matchCompletion.js'
 import { rolesFor } from '../utils/officialRoles.js'
 import MatchDiscipline from '../components/MatchDiscipline.vue'
 import { venueText } from '../utils/matchSignup.js'
@@ -443,6 +440,8 @@ import { displayMatchTime } from '../utils/matchTime.js'
 import { scheduleReturnQuery } from '../utils/scheduleNavigation.js'
 import { fileAPI, reportAPI, teamAPI } from '../api'
 import ReportHistoryPanel from '../components/ReportHistoryPanel.vue'
+import GroupReportDialog from '../components/GroupReportDialog.vue'
+import {takeGroupText} from '../utils/groupReport.js'
 
 function extractErrorMessage(error, fallback = '操作失败') {
   return error?.response?.data?.message || error?.message || fallback
@@ -465,12 +464,6 @@ function buildDefaultViewerPermissions(roleCode = null) {
     can_edit_supervisor: roleCode === 'supervisor',
     is_readonly: Boolean(roleCode) && roleCode !== 'main' && roleCode !== 'supervisor'
   }
-}
-
-function extractFileNameFromPath(imagePath) {
-  if (!imagePath) return ''
-  const segments = String(imagePath).split('/')
-  return segments[segments.length - 1] || ''
 }
 
 function buildEmptyMainStats() {
@@ -513,7 +506,7 @@ function parseBoundedScore(value) {
 
 export default {
   name: 'RefereeReportDetail',
-  components: {ReportHistoryPanel,MatchDiscipline},
+  components: {ReportHistoryPanel,MatchDiscipline,GroupReportDialog},
   data() {
     return {
       schedule: null,
@@ -545,7 +538,7 @@ export default {
       revisionConfirmation: null,
       reportNotice: '',
       reportNoticeError: false,
-      imageRemovalPending: false,
+      imageRequest: 0,
       revisionSection: null,
       revisionReason: '',
       revisionError: '',
@@ -553,10 +546,11 @@ export default {
       viewerRoleCodes: [],
       viewerPermissions: buildDefaultViewerPermissions(null),
       saving: false,
-      fourthOfficialUploading: false,
-      fourthOfficialRemoving: false,
-      selectedFourthOfficialFile: null,
-      teamRosters: {},
+      pendingWrite: null,
+      uploadPercent: null,
+      sheetImages: [],
+      groupOpen: false, groupText: '',
+      teamRosters: {}, teamManagers: {},
       scoreSnapshot: {
         home: 0,
         away: 0,
@@ -566,14 +560,14 @@ export default {
       goalSlotSeed: 1,
       cardRowSeed: 1,
       imagePreviewVisible: false,
-      fourthOfficialImageObjectUrl: ''
+      fourthOfficialImageUrl: ''
     }
   },
   computed: {
     recordSheetLabel(){return this.schedule?.futsal?'比赛记录单':'第四官员记录单'},
     isForfeit() { return this.form.forfeit_side !== 'none' },
     forfeitLabel() { return ({ home: '主队弃权', away: '客队弃权', both: '双方弃权' })[this.form.forfeit_side] || '' },
-    writeBusy() { return this.saving || this.fourthOfficialUploading || this.fourthOfficialRemoving || Boolean(this.revisionConfirmation) || this.imageRemovalPending },
+    writeBusy() { return this.saving || Boolean(this.revisionConfirmation) || Boolean(this.pendingWrite) },
     revisionConfirmationText() {
       const area = this.revisionTarget === 'supervisor' ? '裁判监督区' : this.revisionTarget === 'image' ? this.recordSheetLabel + "图片" : '裁判员区'
       if (this.revisionConfirmation === 'begin') return `进入${area}修订将重新加载已保存内容，未保存的普通编辑不会保留。是否继续？`
@@ -632,15 +626,6 @@ export default {
     isReadonlyViewer() {
       return !this.canEditMainSection && !this.canEditSupervisorSection
     },
-    fourthOfficialImageUrl() {
-      return this.fourthOfficialImageObjectUrl
-    },
-    fourthOfficialImageName() {
-      return extractFileNameFromPath(this.report?.fourth_official_image_path)
-    },
-    selectedFourthOfficialFileName() {
-      return this.selectedFourthOfficialFile?.name || ''
-    },
     normalizedHomeScore() {
       return coerceNonNegativeInteger(this.form.home_score)
     },
@@ -671,13 +656,55 @@ export default {
   },
   async mounted() {
     await this.loadReport()
+    if(this.schedule && this.isAdminPage){
+      this.groupText=takeGroupText(this.schedule.id)
+      this.groupOpen=Boolean(this.groupText)
+    }
   },
   beforeUnmount() {
     this.releaseFourthOfficialImagePreview()
   },
   methods: {
+    closeGroup(){this.groupOpen=false;this.groupText=''},
+    async publishedGroup(detail){
+      this.closeGroup()
+      await this.loadReport(detail)
+      this.showReportNotice(detail.report.main_report_status==='submitted'?'已修订并发布，主裁报告仍为已提交。':'赛果已发布，已确认完赛，主裁报告仍待提交。')
+    },
+    groupTransferred(){
+      this.closeGroup()
+      this.$router.replace('/referee-dashboard#assignments')
+    },
+    fillGroup(data,latest){
+      this.closeGroup()
+      if(latest){
+        this.schedule=latest.schedule
+        this.sections=latest.sections
+        for(const role of Object.keys(this.form.stats)){
+          const assignment=this.schedule.officials.find(a=>a.role===role)
+          this.form.stats[role].assignment_id=assignment?.id??null
+          this.form.stats[role].referee_id=assignment?.referee_id??null
+        }
+      }
+      if(data){
+        const {cards,goals,...score}=data
+        Object.assign(this.form,score)
+        this.form.cards=cards.map(c=>this.normalizeCardRecord(c))
+        this.form.goals=goals.map(g=>this.normalizeGoalRecord(g,g.credited_team_id))
+        this.applyGoalsForScores(score.home_score,score.away_score,{skipConfirm:true})
+        this.scoreSnapshot.homePenalty=score.home_penalty_score
+        this.scoreSnapshot.awayPenalty=score.away_penalty_score
+      }
+      this.showReportNotice('已填入当前表单，请核对后手动保存或提交。')
+    },
     venueText(value) { return venueText(value) },
     displayMatchTime(value, endTime) { return displayMatchTime(value, endTime) },
+    formatScore(score) { return formatCompletionScore(score) },
+    confirmScoreDifference(data) {
+      const manual=this.schedule?.completion?.score
+      if (!manual || this.formatScore(manual)===this.formatScore(data)) return true
+      return window.confirm('手工登记为 '+this.formatScore(manual)+'，本次报告为 '+this.formatScore(data)+'。继续提交将公布本次报告的赛果。')
+    },
     showReportNotice(message, error = false) { this.reportNotice = message; this.reportNoticeError = error },
     submissionSummary(value) {
       const submission = typeof value === 'string' ? JSON.parse(value) : value
@@ -702,7 +729,6 @@ export default {
       if (confirmed !== true) { this.revisionConfirmation = 'cancel'; return }
       this.revisionSection = null
       this.revisionError = ''
-      this.resetFourthOfficialFileSelection()
       await this.loadReport()
     },
     async returnSelectedSection(confirmed = false) {
@@ -723,6 +749,7 @@ export default {
       try {
         const section = this.revisionSection
         const data = section === 'main' ? this.buildMainReportPayload() : {reviews:this.form.reviews}
+        if (section==='main' && !this.confirmScoreDifference(data)) return
         await reportAPI.reviseSection(this.schedule.id,section,data,this.revisionReason.trim(),this.sections[section].revision)
         this.revisionSection = null
         this.revisionReason = ''
@@ -788,6 +815,7 @@ export default {
         _rowKey: card._rowKey || (card.id ? `card-${card.id}` : this.nextCardRowKey()),
         team_id: card.team_id || this.schedule?.team_a_id || null,
         team_player_id: card.team_player_id ?? null,
+        manager_key:card.manager_key || null, manager_name:card.manager_name || null,
         player_jersey_number: card.player_jersey_number ?? null,
         player_name: card.player_name || null,
         player_remark: card.player_remark || null,
@@ -950,6 +978,7 @@ export default {
     },
     loadTeamRosters(items = []) {
       this.rosterWarning = ''
+      this.teamManagers = Object.fromEntries(items.map(r=>[r.team_id,r.manager]))
       this.teamRosters = Object.fromEntries(items.map(item => [item.team_id, item.players || []]))
     },
     buildLegacyPlayerOptions(teamId) {
@@ -991,13 +1020,12 @@ export default {
 
       return [...currentPlayers, ...this.buildLegacyPlayerOptions(teamId)]
     },
-    async loadReport() {
+    async loadReport(savedPayload) {
       this.loading = true
       this.error = ''
       try {
         const scheduleId = Number(this.$route.params.scheduleId)
-        const resp = await reportAPI.getScheduleReport(scheduleId)
-        const payload = getPayload(resp)
+        const payload = savedPayload?.schedule ? savedPayload : getPayload(await reportAPI.getScheduleReport(scheduleId))
         if (!payload) {
           throw new Error('报告数据解析失败')
         }
@@ -1017,18 +1045,19 @@ export default {
         this.schedule = schedule
         this.report = report || {}
         this.sections = payload.sections || {main:{revision:0,version_no:0},supervisor:{revision:0,version_no:0}}
-        await this.loadFourthOfficialImagePreview()
+        this.loadFourthOfficialImagePreview()
         this.viewerRole = viewer_role || schedule?.my_role || null
         this.actorEvents = Array.isArray(payload.actor_events) ? payload.actor_events : []
         this.viewerRoleCode = viewer_role_code || schedule?.my_role_code || null
         this.viewerRoleCodes = Array.isArray(payload.viewer_role_codes) ? payload.viewer_role_codes : [this.viewerRoleCode]
         this.viewerPermissions = viewer_permissions || schedule?.viewer_permissions || buildDefaultViewerPermissions(this.viewerRoleCode)
 
-        this.form.forfeit_side = report?.forfeit_side ?? 'none'
-        this.form.home_score = report?.home_score ?? 0
-        this.form.away_score = report?.away_score ?? 0
-        this.form.home_penalty_score = report?.home_penalty_score ?? 0
-        this.form.away_penalty_score = report?.away_penalty_score ?? 0
+        const scores=this.canEditMainSection && payload.manual_score_prefill ? payload.manual_score_prefill : report
+        this.form.forfeit_side = scores?.forfeit_side ?? 'none'
+        this.form.home_score = scores?.home_score ?? 0
+        this.form.away_score = scores?.away_score ?? 0
+        this.form.home_penalty_score = scores?.home_penalty_score ?? 0
+        this.form.away_penalty_score = scores?.away_penalty_score ?? 0
         this.scoreSnapshot.homePenalty = parseBoundedScore(this.form.home_penalty_score) ?? 0
         this.scoreSnapshot.awayPenalty = parseBoundedScore(this.form.away_penalty_score) ?? 0
 
@@ -1058,20 +1087,22 @@ export default {
       }
     },
     releaseFourthOfficialImagePreview() {
-      if (this.fourthOfficialImageObjectUrl) {
-        URL.revokeObjectURL(this.fourthOfficialImageObjectUrl)
-        this.fourthOfficialImageObjectUrl = ''
-      }
+      this.imageRequest++
+      for(const item of this.sheetImages)if(item.url)URL.revokeObjectURL(item.url)
+      this.sheetImages=[]
+      this.closeImagePreview()
     },
     async loadFourthOfficialImagePreview() {
       this.releaseFourthOfficialImagePreview()
-      if (!this.schedule?.id || !this.report?.fourth_official_image_path) return
-      try {
-        const blob = await fileAPI.getFourthOfficialImage(this.schedule.id)
-        this.fourthOfficialImageObjectUrl = URL.createObjectURL(blob)
-      } catch (error) {
-        console.error(this.recordSheetLabel + "预览加载失败:", error)
-      }
+      const request=this.imageRequest
+      const paths=this.report?.fourth_official_image_paths || (this.report?.fourth_official_image_path?[this.report.fourth_official_image_path]:[])
+      this.sheetImages=paths.map((path,index)=>({path,index,url:''}))
+      await Promise.all(this.sheetImages.map(async item=>{
+        try {
+          const blob=await fileAPI.getFourthOfficialImage(this.schedule.id,item.index)
+          if(request===this.imageRequest)item.url=URL.createObjectURL(blob)
+        } catch { /* Keep the attachment in the report even when preview fails. */ }
+      }))
     },
     formatDate(dateString) {
       return dateString ? String(dateString).slice(0, 10) : '-'
@@ -1091,75 +1122,74 @@ export default {
       return '未开始'
     },
     handleFourthOfficialFileChange(event) {
-      const [file] = event?.target?.files || []
-      this.selectedFourthOfficialFile = file || null
+      const files=Array.from(event.target.files || [])
+      event.target.value=''
+      const selected=this.sheetImages.flatMap(item=>item.file?[item.file]:[]).concat(files)
+      if(this.sheetImages.length+files.length>10 || selected.reduce((sum,f)=>sum+f.size,0)>10*1024*1024){
+        this.showReportNotice('最多保留10张图片，每次新增的图片合计不能超过10 MB',true);return
+      }
+      if(files.some(f=>!['image/jpeg','image/png','image/jpg'].includes(f.type))){
+        this.showReportNotice('请选择 JPG 或 PNG 图片',true);return
+      }
+      this.sheetImages.push(...files.map(file=>({file,url:URL.createObjectURL(file)})))
     },
-    resetFourthOfficialFileSelection() {
-      this.imageRemovalPending = false
-      this.selectedFourthOfficialFile = null
-      if (this.$refs.fourthOfficialImageInput) {
-        this.$refs.fourthOfficialImageInput.value = ''
-      }
+    dropSheetImage(i) {
+      const [item]=this.sheetImages.splice(i,1)
+      if(item.url)URL.revokeObjectURL(item.url)
     },
-    async uploadFourthOfficialImage() {
-      if (!this.canEditImage) {
-        this.showReportNotice("当前身份不可上传" + this.recordSheetLabel, true)
-        return
-      }
-
-      if (!this.selectedFourthOfficialFile) {
-        this.showReportNotice("请先选择要上传的" + this.recordSheetLabel + "图片", true)
-        return
-      }
-
-      const formData = new FormData()
-      formData.append('fourth_official_image', this.selectedFourthOfficialFile)
-      if (this.revisionSection === 'image') {
-        if (!this.validRevisionReason()) return
-        formData.append('reason',this.revisionReason.trim())
-      }
-
-      this.fourthOfficialUploading = true
+    async writeReportBundle(action) {
+      const revise=action==='revise-images'
+      if(this.writeBusy || (revise ? !this.canEditImage || !this.validRevisionReason() : !this.canEditMainSection))return
+      this.saving=true
+      let requestId
       try {
-        const hadExistingImage = Boolean(this.report?.fourth_official_image_path)
-        await (this.revisionSection === 'image' ? reportAPI.reviseImage : this.isProxyMain ? reportAPI.uploadProxyImage : reportAPI.uploadFourthOfficialImage)(this.schedule.id, formData,this.sections.main.revision)
-        this.revisionSection = null
-        this.showReportNotice(hadExistingImage ? this.recordSheetLabel + "替换成功" : this.recordSheetLabel + "上传成功")
-        this.resetFourthOfficialFileSelection()
-        await this.loadReport()
-      } catch (err) {
-        this.showReportNotice(this.recordSheetLabel + "上传失败: " + extractErrorMessage(err, '未知错误'), true)
-      } finally {
-        this.fourthOfficialUploading = false
-      }
+        const report=revise ? null : this.buildMainReportPayload()
+        if (action==='submit' && !this.confirmScoreDifference(report)) return
+        const data=new FormData()
+        const keep=this.sheetImages.filter(item=>!item.file).map(item=>item.index)
+        const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('')
+        requestId = [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
+        data.append('payload',JSON.stringify({request_id:requestId,keep,...(revise?{reason:this.revisionReason.trim()}:{report})}))
+        for(const item of this.sheetImages)if(item.file)data.append('images',item.file)
+        if(data.has('images'))this.uploadPercent=0
+        const response=await reportAPI.writeMainBundle(this.schedule.id,data,this.sections.main.revision,action,revise || this.isProxyMain,event=>{
+          if(event.total)this.uploadPercent=Math.min(100,Math.round(100*event.loaded/event.total))
+        })
+        if(revise)this.revisionSection=null
+        this.showReportNotice(revise?'图片修订已保存':action==='submit'?(getPayload(response)?.manual_score_differs?'裁判员区已提交，正式赛果与手工登记不同，已按正式赛果展示。':'裁判员区提交成功'):'裁判员区保存成功')
+        await this.loadReport(getPayload(response))
+      }catch(e){
+        if(requestId && (['ECONNABORTED','ETIMEDOUT','ERR_NETWORK'].includes(e.code)||[408,502,503,504].includes(e.response?.status))){
+          this.pendingWrite={id:this.schedule.id,requestId}
+          this.uploadPercent=null
+          await this.checkWriteOutcome()
+        }else this.showReportNotice(extractErrorMessage(e,'报告保存失败，请重试'),true)
+      }finally{this.saving=false;this.uploadPercent=null}
     },
-    async removeFourthOfficialImage(confirmed = false) {
-      if (!this.canEditImage) {
-        this.showReportNotice("当前身份不可删除" + this.recordSheetLabel, true)
-        return
-      }
-
-      if (!this.report?.fourth_official_image_path) {
-        this.showReportNotice("当前没有已上传的" + this.recordSheetLabel + "图片", true)
-        return
-      }
-
-      if (this.revisionSection === 'image' && !this.validRevisionReason()) return
-      if (confirmed !== true) { this.imageRemovalPending = true; return }
-      this.imageRemovalPending = false
-
-      this.fourthOfficialRemoving = true
-      try {
-        if (this.revisionSection === 'image') await reportAPI.removeRevisionImage(this.schedule.id,this.revisionReason.trim(),this.sections.main.revision)
-        else await (this.isProxyMain ? reportAPI.deleteProxyImage : reportAPI.deleteFourthOfficialImage)(this.schedule.id,this.sections.main.revision)
-        this.revisionSection = null
-        this.showReportNotice("当前" + this.recordSheetLabel + "已移除，历史图片保留")
-        this.resetFourthOfficialFileSelection()
-        await this.loadReport()
-      } catch (err) {
-        this.showReportNotice(this.recordSheetLabel + "删除失败: " + extractErrorMessage(err, '未知错误'), true)
-      } finally {
-        this.fourthOfficialRemoving = false
+    async retryWriteCheck(){
+      if(this.saving || !this.pendingWrite)return
+      this.saving=true
+      try{await this.checkWriteOutcome()}finally{this.saving=false}
+    },
+    async checkWriteOutcome(){
+      this.showReportNotice('连接中断，正在核对本次保存结果。')
+      const {id,requestId}=this.pendingWrite
+      try{
+        const {outcome}=getPayload(await reportAPI.resolveWrite(id,requestId))
+        if(outcome==='cancelled'){
+          this.pendingWrite=null
+          this.showReportNotice('尚未保存。填写内容和新选照片均已保留，可以重试。',true)
+          return
+        }
+        const labels={save:'草稿已保存',submit:'已提交','revise-images':'图片修订已保存'}
+        if(!labels[outcome])throw new Error('回执无效')
+        this.showReportNotice(labels[outcome])
+        const latest=getPayload(await reportAPI.getScheduleReport(id))
+        this.pendingWrite=null
+        this.revisionSection=null
+        await this.loadReport(latest)
+      }catch{
+        this.showReportNotice('暂时无法完成回查，填写内容和照片已保留。连接恢复后可重新核对。',true)
       }
     },
     buildMainReportPayload() {
@@ -1182,7 +1212,7 @@ export default {
         ],
         cards: this.form.cards.map(card => ({
           team_id: card.team_id,
-          team_player_id: card.team_player_id,
+          team_player_id: card.team_player_id, manager_key:card.manager_key,
           card_type: card.card_type,
           minute_base: coerceNonNegativeInteger(card.minute_base),
           minute_extra: coerceNonNegativeInteger(card.minute_extra),
@@ -1197,44 +1227,6 @@ export default {
           minute_extra: coerceNonNegativeInteger(goal.minute_extra),
           description: goal.description || ''
         }))
-      }
-    },
-    async saveMainReport() {
-      if (!this.canEditMainSection) {
-        this.showReportNotice('当前身份不可保存裁判员区内容', true)
-        return
-      }
-
-      this.saving = true
-      try {
-        const payload = this.buildMainReportPayload()
-        await (this.isProxyMain ? reportAPI.saveProxyMainReport : reportAPI.saveMainReport)(this.schedule.id, payload,this.sections.main.revision)
-        this.showReportNotice('裁判员区保存成功')
-        await this.loadReport()
-      } catch (err) {
-        this.showReportNotice('保存失败: ' + extractErrorMessage(err, '未知错误'), true)
-      } finally {
-        this.saving = false
-      }
-    },
-    async submitMainReport() {
-      if (!this.canEditMainSection) {
-        this.showReportNotice('当前身份不可提交裁判员区', true)
-        return
-      }
-
-      this.saving = true
-      try {
-        const payload = this.buildMainReportPayload()
-        const saved = await (this.isProxyMain ? reportAPI.saveProxyMainReport : reportAPI.saveMainReport)(this.schedule.id, payload,this.sections.main.revision)
-        this.sections.main = getPayload(saved).sections.main
-        await (this.isProxyMain ? reportAPI.submitProxyMainReport : reportAPI.submitMainReport)(this.schedule.id,this.sections.main.revision)
-        this.showReportNotice('裁判员区提交成功')
-        await this.loadReport()
-      } catch (err) {
-        this.showReportNotice('提交失败: ' + extractErrorMessage(err, '未知错误'), true)
-      } finally {
-        this.saving = false
       }
     },
     async saveSupervisorReport() {
@@ -1296,7 +1288,20 @@ export default {
         goal.team_player_id = null
       }
     },
+    cardManagers(card) {
+      const manager=this.teamManagers[card.team_id]
+      const roster=this.teamRosters[card.team_id] || []
+      const options=manager && !roster.some(p=>manager.key === (p.team_id + ':' + (p.player_account_id ? 'p'+p.player_account_id : 'i'+p.import_person_id))) ? [manager] : []
+      if(card.manager_key && !options.some(m=>m.key===card.manager_key)) options.push({key:card.manager_key,player_name:card.manager_name})
+      return options
+    },
+    selectCardPerson(card,value) {
+      card.manager_key=value.includes(':') ? value : null
+      card.team_player_id=card.manager_key ? null : Number(value)||null
+      card.manager_name=this.teamManagers[card.team_id]?.player_name || null
+    },
     handleCardTeamChange(card) {
+      card.manager_key=null; card.manager_name=null
       if (!card) return
       if (!this.isPlayerAvailableForTeam(card.team_id, card.team_player_id)) {
         card.team_player_id = null
@@ -1317,8 +1322,8 @@ export default {
       if (!this.canEditMainSection) return
       this.form.cards.splice(index, 1)
     },
-    openImagePreview() {
-      if (!this.fourthOfficialImageUrl) return
+    openImagePreview(url) {
+      this.fourthOfficialImageUrl=url
       this.imagePreviewVisible = true
     },
     closeImagePreview() {

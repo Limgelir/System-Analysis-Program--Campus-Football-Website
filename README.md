@@ -1,171 +1,306 @@
-# System Analysis Program--Campus Football Website
+# 校园足球裁判执裁管理系统（TJ-RefWeb）
 
-系统分析与设计课程小组项目：校园足球赛事、球队与裁判管理网站。
+> 本仓库是系统分析与设计课程的独立副本，代码同步至 2026 年 12 月 11 日的 TJ-RefWeb（`0b1f72c`）。下文的发布记录对应原项目。公开版已对赛事交接记录和群报样例脱敏，`example.org` 下的域名及 `192.0.2.10` 仅作示例，部署时请换成自己的地址。
 
-本项目基于个人校园足球项目 [TJ-RefWeb](https://github.com/Limgelir/TJ-RefWeb) 的网站代码建立独立课程副本，单独维护文件、Git 历史和数据库。包含管理员/裁判端、球员端及共用后端，支持赛季与赛事配置、球员学籍审核、球队报名和名单管理、裁判报名与选派、比赛报告和比分查询。
+2026-10-28 16:28 已上线（`4884a0a`）：裁判选派报名卡片新增学院；赛季管理可一键导出某赛事各队当前生效的正式队员名单CSV，包含队伍、姓名、学号、学院及全部已启用职务标签。补齐qs安全补丁后完整CI通过，实际停服28.156秒，无数据库迁移。原53张表30,347行、全部账号密码及1,134个上传文件核验保留；线上6个赛事共1,220行导出及学院显示检查通过。详见[上线记录](docs/competition-roster-export-production-verification-20261028.md)及[本地验收](docs/competition-roster-export-local-verification-20261028.md)。
 
-## 最新进展（2026-10-19）
+2026-10-25 13:47 已上线（`ed636ee`）：管理员可在任何时候删除比赛，包括进行中、已结束、时间待定和历史赛季。删除前确认，报名、选派、报告及历史附件、比分、球员进球、裁判数据和评分、红黄牌及停赛执行记录一并清理，已删除比赛不再计数。补齐依赖安全修复后完整CI通过，实际停服25.417秒。无新增迁移，数据库保持0036；原53张表29,600行、全部账号密码和1,126个上传文件核验保留。详见[上线记录](docs/schedule-deletion-anytime-production-verification-20261025.md)及[本地验收](docs/schedule-deletion-anytime-local-verification-20261025.md)。
 
-已从本地 `D:\RefWeb` 同步网站功能至源项目 `1013304`，并纳入本地旧球队操作恢复测试及其辅助工具。新增弃权报告、五人制裁判安排、批量赛程导入、球队编辑与撤销审核、比赛时间段与赛程替换、四官单 Word 生成、比赛日选派导出及报告提交后的裁判交接；管理员直接编辑球队支持资格审核豁免。
+2026-10-19 10:58 已上线（`c2c752d`）：管理员直接修改正式球队时，不再因赛事人数、学院、外援及标签人数限制或球员学籍、停用账号、未填性别而阻止保存；保留号码不重复、唯一队长、账号存在、队名唯一、权限和并发校验。普通球员报名及人工审核流程维持原规则。完整CI通过后停服备份发布，实际停服25.319秒，无新增数据库迁移，版本保持0036。原53张表28,345行、全部账号密码和1,109个上传文件核验保留。详见[上线记录](docs/admin-team-exemption-production-verification-20261019.md)及[本地验收](docs/admin-team-exemption-local-verification-20261019.md)。
 
-数据库迁移已扩展至 **0036**。已有课程数据库升级前请备份，再执行 `npm --prefix backend run migrate`。本次同步未执行课程业务库迁移，也未部署服务器。同步范围、验证结果及源目录未完成工作见 [项目进展与同步记录](docs/project-progress-20261019.md)。
+2026-10-18 17:12 已上线（`5e94e4c`）：管理员可在报告任何状态调整裁判人员及岗位配置；时间重合的多场比赛可以选派同一人，仅显示其另一比赛和岗位的提醒。原比赛报告保留，被替换人员的数据和评分进入历史，受影响的已提交分区自动退回。完整CI通过后备份并增量迁移至0036，实际停服25.022秒；原53张表27,884行旧字段数据及1,108个上传文件核验保留。正式提醒接口、报告历史及双站点检查通过。详见[上线记录](docs/assignment-changes-production-verification-20261018.md)和[本地验收说明](docs/assignment-changes-local-verification-20261018.md)。本地预览命令为 `npm run preview:assignment-changes`，入口5238。
 
-## 环境要求
+2026-10-15 20:31 已上线（`20c50a8`）：裁判选派的每个比赛日新增“导出本比赛日 CSV”，导出当前赛季、当前赛事、当天全部比赛，包含已开球及时间待定场次，不受列表分页或未来7天视图影响。每场一行，包含时间、场序、场地、对阵和裁判组；使用最新保存的姓名快照，未选派写“未选派”，明确无需的岗位写“无需监督／无需第四官员”，混合五人制的不适用岗位写“不适用”。中文 UTF-8 BOM、CSV 转义及公式文本保护沿用现有规则。仅管理员可下载，不修改选派，无数据库迁移。本地入口5236，账号和步骤见 `.cache/assignment-export-local-acceptance.txt`；命令为 `npm run preview:assignment-export`、`npm run test:assignment-export`、`npm run test:e2e:assignment-export`。本地验收、完整CI与线上下载检查通过，实际停服20.767秒，原53张表26,746行及1,087个上传文件核验保留。详见[上线记录](docs/name-tags-assignment-export-production-verification-20261015.md)。
 
-- Node.js **22.12.0 或以上**，以及随附的 npm。
-- MySQL **8.0 或以上**；创建数据库的账号需要建库、建表及触发器权限。
-- Git。
+2026-10-15 20:31 已上线（`20c50a8`）：两种四官单的球员姓名增加 `(C)` 队长、`(GK)` 守门员、`(F)` 外援、`(S)` 运训或足球特长生，兼具两项只显示一个 S，沿用赛事标签开关。姓名按单元格宽高自动缩小字号，最多两行，姓名及标记完整保留且居中，行高与总页数保持原样。隔离验收场次 A01、B01 已加入长中文姓名、长英文姓名及多标记组合；账号和检查位置见 `.cache/fourth-sheet-local-acceptance.txt`。本地 Word 渲染确认11人制两页、8人制一页，线上两种Word下载与字段校验通过；详见[上线记录](docs/name-tags-assignment-export-production-verification-20261015.md)。
 
-以下命令以 Windows PowerShell 为例。安装 MySQL 时建议将其 `bin` 目录加入 PATH，使 `mysql` 命令可用。
+2026-10-15 15:15 已上线（`f6e7a16`）：管理员在赛程管理的操作列点击“生成四官单”，可选择11人制（大联赛，两页）或8人制（足协杯，一页）并下载可编辑 Word。使用本场生效／指定名单，仅包含球员，按号码排序；11人制每队最多30人，8人制每队最多17人，超过容量明确提示。停赛球员首发格标“×”，其它场地只显示具体名称。11人制自动填写比赛信息、裁判和队伍，颜色按上衣、短裤、球袜分别填写，第二页重复表头。8人制只保留原 Word 模板第一页，填写队名、斜杠分隔的三项球服颜色、日期与比赛时间、场序、场地及名单，不重复填写名单上方队名，其余填写区留空。所有填写居中。运行模板位于 `backend/templates/fourth-official-11.docx` 和 `fourth-official-8.docx`，源模板保存在 `四官单模板/`，重建脚本为 `backend/scripts/buildFourthOfficialTemplate.py`、`buildEightOfficialTemplate.py`。无数据库迁移，需在 backend 执行 `npm ci` 安装 Word 生成依赖。验收命令：`npm run test:fourth-sheet`、`npm run test:e2e:fourth-sheet`；构建前端后运行 `npm run preview:fourth-sheet` 可启动5234端口的隔离验收环境，账号与步骤写入 `.cache/fourth-sheet-local-acceptance.txt`。完整CI与线上下载检查已通过，实际停服21.235秒；数据和上传文件保留。详见[上线记录](docs/fourth-official-sheet-production-verification-20261015.md)。
 
-## 本地启动
+2026-10-15 00:38：比赛时间与同场序替换 `7c1fddd` 已在完整 CI 通过后上线，实际停服21.766秒。比赛时间支持单时间或同日起止时间段，裁判报名及各处赛程显示完整时间；单场和批量导入遇同场序可确认替换，原、新赛程均需未开赛且报告未开始，保留原报名、选派及历史。模板同步更新，新增0035增量迁移。原53张表26285行及1086个上传文件核验保留。见[规则与验收](docs/schedule-time-replacement-verification.md)和[上线记录](docs/schedule-time-replacement-production-verification-20261015.md)。
 
-### 1. 获取代码并安装依赖
+2026-10-14 本地新增：管理员可直接修改正式球队名称、负责人及队员名单，校验与球员端相同，不受报名／名单窗口限制；改名同步已有赛程。新增撤销退回和恢复报名通过，禁止覆盖球队后续修改。新增0034增量迁移，尚未上线。本地入口为5228（管理员）和5229（球员），见[功能与验收](docs/admin-team-management-verification.md)。
 
-```powershell
-git clone https://github.com/Limgelir/System-Analysis-Program--Campus-Football-Website.git
-cd System-Analysis-Program--Campus-Football-Website
+2026-10-14 21:30：名单 CSV 导出与赛程批量导入 `5ef4d77` 已在完整 CI 通过后上线，实际停服20.78秒，无数据库迁移。队伍管理可导出当前有效名单；赛程管理支持 Excel／UTF-8 CSV、比赛类型与裁判安排选择、相似队名弹窗确认和整批事务保存。空白模板为根目录 `赛程导入模板.xlsx`，网页也可下载。同步修复球员姓名表单受学院信息刷新影响的并发保护问题。原53张表25686行、全部账号密码与1085个上传文件核验保留。见[功能与验收](docs/schedule-imports-verification.md)及[上线记录](docs/schedule-imports-production-verification-20261014.md)。
 
-npm --prefix backend ci
-npm --prefix frontend ci
-npm --prefix player-frontend ci
-```
+2026-10-14 11:21：五人制裁判安排 `29d6302` 在完整CI通过后已上线，新增0033增量迁移，实际停服24.18秒。赛程可选择裁判员、第二裁判员、计时员三岗及可选监督，报名、报告、评分、统计与导出同步适配；报告开始前切换需确认，失效报名自动撤回并保留历史。52张原业务表25062行、原账号密码和1085个上传文件核验保留。见[功能与本地验收](docs/futsal-officials-verification.md)及[上线记录](docs/futsal-production-verification-20261014.md)。
 
-仓库根目录没有 `package.json`，三个子项目分别安装依赖。后续命令均在仓库根目录执行。
+2026-10-12 12:46：裁判报告弃权功能 `a4538ba` 在完整CI通过后已上线，新增0032增量迁移，实际停服约21秒。支持主队、客队及双方弃权，单方默认判负 0–3 可改、双方手填比分；判定比分不生成球员进球，历史、管理员代填/修订及公开结果同步记录弃权方。原53张表22951行、全部原账号密码和1024个上传文件核验保留。见[功能与验收说明](docs/report-forfeits-verification.md)及[上线记录](docs/report-forfeits-production-verification-20261012.md)。
 
-### 2. 配置课程专用环境
+2026-10-08 新增：管理员可填写原因撤销线上球队报名通过，球队在报名时间内沿用当前负责人及最新名单重新提交；已有赛程和历史保留。新增0031增量迁移，完整API回归与桌面／手机流程已通过，上线时按部署流程备份并增量升级。详见[规则与验收](docs/team-auto-review-verification.md)。
 
-首次配置时执行（已有 `.env` 时直接编辑，不要覆盖）：
+2026-09-29 球员功能更新：注册必填性别，旧账号登录补填后锁定，管理员可凭原因更正；赛事可独立开关运训／足球特长生标签，配置单项和按球员去重的合并人数上限；自动失败保留球员申请人工审核入口；注册窗口未开放时也显示学籍截图示例。本地验收已通过，新增0030迁移仅增加字段，正式版沿用原界面。见[功能与验收说明](docs/player-gender-tags-local-verification.md)。
 
-```powershell
-Copy-Item backend/.env.example backend/.env
-```
+2026-09-28 本地修改：球员／裁判学院统一为50项选择，含“上海自主智能无人系统科学中心”。球员修改学院须提供截图申请，经管理员审核通过才生效；裁判仍可自行修改。旧球员学院保留、未匹配持续提示；球队自动审核读取当前生效的账号学院。学籍与学院修改共用截图示例和说明。新增迁移0025／0026，尚未上线，见[本地验收指南](docs/college-selection-verification.md)。
 
-编辑 `backend/.env`：
+2026-09-28 13:20：“裁判学员”与裁判自行改级别 `e55c2e9` 在完整CI通过后已上线，增量迁移0024，实际停服约9秒。学员低于三级、日期选填，裁判可在“设置”直接修改当前级别和日期，无需审核；原赛季资料保留快照。停服时48张表1685行、64个裁判账号、19个球员账号及审核、12支球队、3场比赛及报告、全部密码和80个上传文件核验保留。详见[上线记录](docs/referee-grades-production-verification-20260928.md)和[验收指南](docs/referee-grades-verification.md)。
 
-| 配置项 | 本地设置 |
-| --- | --- |
-| `DB_HOST`、`DB_PORT` | MySQL 地址和端口，默认 `127.0.0.1:3306` |
-| `DB_USER`、`DB_PASSWORD` | MySQL 账号和密码 |
-| `DB_NAME` | `campus_football_course`，课程专用数据库 |
-| `TEST_DB_NAME` | `campus_football_course_test`，自动化测试专用数据库 |
-| `JWT_SECRET` | 自行生成的随机密钥 |
-| `ADMIN_BOOTSTRAP_USERNAME`、`ADMIN_BOOTSTRAP_PASSWORD` | 首次初始化管理员时临时填写，完成后清空 |
+2026-09-27 22:45：球队报名自动审核 `0b0ebdc` 在完整CI通过后上线，增量迁移0023，实际停服约8秒。赛事可选人数／学院／外援／运训限制，自动失败管理员可见，可填写原因人工通过并保留证据；审核汇总全部赛事参队并提供学籍详情。原48张表1554行、64个裁判账号、11个球员账号及审核、12支球队、3场比赛及报告、全部密码与72个上传文件核验保留。已有赛事限制默认不限。详见[上线记录](docs/team-auto-review-production-verification-20260927.md)和[完整规则](docs/team-auto-review-verification.md)。
 
-生成随机密钥并将输出粘贴到 `JWT_SECRET`：
+2026-09-25 00:10：开球前删除比赛 `c641b7b` 已在完整CI通过后上线，实际停服约7秒，无需新迁移，数据库保持0022。管理员可在开球前连同报名、选派及报告删除比赛，已到开球时间禁止，时间待定先补齐。原48张表1421行、62个裁判账号、12支球队、5场比赛及报告、全部账号密码与67个上传文件核验保留，未删除真实比赛。详见[上线记录](docs/schedule-deletion-production-verification-20260925.md)与[验收指南](docs/schedule-deletion-verification.md)。
 
-```powershell
-node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
-```
+2026-09-23 20:21：可选监督与当前赛季注册状态 `cc93f2a` 在完整CI通过后已上线，增量迁移0022。实际停服15秒，原48张表1199行记录、46个裁判账号、12支球队、5场比赛及报告、全部账号密码和49个上传文件核验保留。监督可不设置、兼任任一场上岗位或由非系统裁判担任，外部监督报告由管理员代填；已有比赛保持原监督要求和选派。详见[上线记录](docs/supervision-production-verification-20260923.md)与[验收指南](docs/supervision-verification.md)。
 
-两个前端默认通过 Vite 代理访问后端，无需额外配置。如果需要调整 API 地址，再分别复制前端的 `.env.example` 为 `.env`，设置 `VITE_API_BASE_URL`。
+2026-09-23 12:51：历史比赛名单补录修复 `75dce0a` 在完整CI通过后已上线，数据库保持0021。管理员可为当天及过去比赛指定后来上传的名单；报告开始后仅允许补齐原先为空的一队，保留已有报告记录。原48张表835行数据、14个裁判账号、12支球队、5场比赛及报告、全部账号密码和17个上传文件核验不变。详见[上线记录](docs/roster-backfill-production-verification-20260923.md)与[验收指南](docs/roster-backfill-verification.md)。
 
-真实 `.env`、账号凭据、上传材料和备份均由 `.gitignore` 排除。
+2026-09-23 00:58：管理员特殊名单导入 `b3851ae` 已在完整CI通过后上线，数据库增量升级0021。支持颜色选填、全员先录入后关联及窗口外导入，同时修复跨北京时间零点导致的CI测试数据污染。原47张表251行记录、全部原账号密码及上传文件核验不变。详见[上线记录](docs/admin-import-production-verification-20260923.md)和[本轮验收指南](docs/admin-import-verification.md)。
 
-### 3. 创建并初始化空数据库
+2026-09-22 23:53：赛事选项修复 `faf4a3d` 已上线，完整CI通过，数据库保持0020。当前“2026秋季”未添加赛事，旧三项空占位已隐藏；添加并保存后才在报名、球队、赛程等页面显示，未添加赛事不要求填写停赛规则。全部原账号密码和数据库记录、上传文件保持不变，详见[修复上线记录](docs/competition-options-production-verification-20260922.md)与[本地验收指南](docs/competition-options-verification.md)。
 
-先启动 MySQL 服务。Windows 服务名若为 `MySQL80`，可在管理员 PowerShell 执行 `Start-Service MySQL80`；其它服务名请按实际安装配置调整。
+2026-09-22：按赛季手动添加赛事、字符串场序和红黄牌停赛管理已上线，生产应用提交 `49a962c`，数据库增量迁移 `0020_competitions_and_discipline`；完整CI与线上检查通过，全部原裁判和管理员账号密码保持不变，详见[上线记录](docs/competition-production-verification-20260922.md)。旧赛事需管理员补齐停赛规则。本地日常库未升级，独立验收环境为 5202（管理/裁判）和 5203（球员），操作见[本轮验收指南](docs/competitions-discipline-verification.md)，规则和接口见[赛事与停赛约定](docs/competitions-discipline-contract.md)。
 
-创建一个全新的课程数据库（提示时输入 MySQL 密码）：
+2026-09-18：阶段4已验收并推送 `a01960a`，对应CI成功。当前新增阶段5、6的本地部署与运维准备：`referee.example.org`主入口、`ref.example.org`别名、`player.example.org`球员入口，HTTPS配置、空库初始化、发布脚本、配套备份/隔离恢复、脱敏日志与监控。**本轮未提交推送、未操作服务器，正式部署和线上验收仍待执行。** 数据库保持0019，没有业务迁移；本地日常库与上传保留。详见[当前部署手册](deploy/PRODUCTION.md)、[阶段5、6准备验收](docs/phase56-preparation-verification.md)、[TODO](TODO.md)。
 
-```powershell
-mysql -u root -p -e "CREATE DATABASE campus_football_course CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+基于 MySQL 8、Express 和 Vue 3 的校园足球裁判管理网站。系统以“赛季 → 队伍及名单 → 赛程与裁判选派 → 比赛报告”为主业务链路。
 
-$env:INIT_CONFIRM='INIT_EMPTY_campus_football_course'
-npm --prefix backend run db:init-empty
-Remove-Item Env:INIT_CONFIRM
-```
+球员系统第1—5批（阶段1—9）已实现：独立球员前端与原裁判/管理员前端共用后端和数据库；支持账号、学籍审核、双角色组队、名单变更、按学号关联的Excel审核导入，以及公开球队/赛程/比分、永久球员ID进球统计、结束赛季清理在线学籍材料。正式提交或管理员首次正式修订都会公开，退回草稿保留上一正式结果。排行榜和管理员赛程赛制扩展明确标记未启用。详见 [第5批本地验收](docs/player-batch5-verification.md)、[接口约定](docs/player-api-contract.md) 和 [实施清单](TODO.md)。第6、7批已补充24/500人测试生成器及双站点部署配置。已有数据库仅执行增量迁移，当前代码最新版本为 `0020_competitions_and_discipline`；本轮本地验收入口以赛事与停赛验收指南为准，默认开发端口仍为5174、5175、3000。
 
-`db:init-empty` 只接受已创建且没有表的数据库，并自动完成初始化和全部增量迁移。如果数据库已存在且有数据，只需执行：
+## 已实现功能
 
-```powershell
-npm --prefix backend run migrate
-```
+- 裁判注册、登录、资料维护、修改密码和证件照上传
+- 级别支持裁判学员、三级、二级、一级、预备国家级、国家级；裁判可随时修改本人当前级别和升入日期（学员选填），账号与当季注册快照分别保留
+- 上海足协注册情况（是/否）作为独立账号标记，首次注册填写、本人设置修改、管理员账号列表与详情查看，不影响本站赛季审核或选派
+- 管理员登录、修改密码、查看裁判列表与详情，并维护裁判的历史执法场次基础值
+- 赛季创建、启用和停用（同一时间最多一个启用赛季）
+- 手动添加大联赛、新生杯、四平足协杯、嘉定足协杯或自定义赛事；新增赛季没有默认赛事
+- 每项赛事分别设置黄牌/红牌累计张数与停赛场数，正式报告驱动累计与停赛执行，管理员按球队核对和清零
+- 按赛事类型管理队伍，Excel 导入当前名单并保留历史名单批次
+- 创建赛程填写比赛日期和24小时制开球时间，并选派主裁、两名助理裁判、第四官员，可选择是否需要比赛监督；场序在同一赛季、同一赛事类型内唯一
+- 已通过当季审核的裁判可报名未来7天比赛并多选岗位意向；管理员选派按本场报名优先，合格未报名者仍可选
+- 新比赛必选场地，“其它”填写具体地点；改期或换场地保留报名并提示核对。管理员可随时删除比赛（包括已结束和时间待定），删除前确认；该场报名、选派、报告、比分及全部关联统计一并清理，不再计数。
+- 当值裁判查看自己的赛程，兼任监督时同时显示两个岗位，非当值裁判不可访问报告
+- 任一报告分区开始填写后，比赛、对阵、日期、开球时间、场序和四个场上裁判岗位锁定；监督设置在监督报告开始后锁定
+- 主裁填写比分、进球、红黄牌以及主裁和两名助理裁判的执裁数据，并上传比赛四官单
+- 比赛监督可兼任四个场上岗位中的任意一个，照常为四个岗位评分并填写建议；非系统监督由管理员代填，无监督比赛无需监督报告
+- 主裁区和监督区提交后分别锁定，普通裁判和普通代填不能再次修改或重复提交；管理员退回对应分区后原系统裁判才可重填
+- 可复用的非系统裁判名单；选派搜索区分系统/非系统来源，同名不同人确认，历史姓名快照保留；非系统裁判不能担任监督
+- 管理员为非系统主裁代填并提交主裁区，记录实际操作人；系统主裁报告与监督区由对应系统裁判填写
+- 管理员通过独立入口、填写原因后退回或直接修订主裁区、监督区与四官单；直接修订保持原提交状态，不能修改比赛和岗位
+- 报告按分区记录版本、首次/最近提交人、退回原因和只读前后快照；历史图片保留，普通裁判仍只能查看自己的监督评分
+- 报告保存、提交和修订使用分区修订号防止旧页面覆盖新内容；发生冲突保留未保存输入，核对最新版本后重试
+- 赛程按当前筛选导出 CSV；裁判查看个人统计趋势
+- 三端统一蓝白界面、角色导航、手机菜单、表单离开保护与键盘焦点；赛程详情/报告返回保留筛选和分页
 
-不要直接导入 `db/final_schema.sql`：该历史基础脚本包含固定的 `referee_system` 库名和删表语句。请使用上面的空库初始化命令，由程序将结构导入 `.env` 指定的数据库，避免影响其它数据库。
+阶段 5B 的使用说明、专用本地验收账号位置和测试步骤见 [本地验收指南](docs/phase5b-verification.md)。既有数据库通过 `0007`、`0008` 增量升级，不能重新导入初始化 SQL 或用重置样例代替迁移。
 
-### 4. 创建管理员
+## 技术栈
 
-在 `backend/.env` 临时填写 `ADMIN_BOOTSTRAP_USERNAME` 和 `ADMIN_BOOTSTRAP_PASSWORD`。密码至少 12 位，包含大写字母、小写字母、数字、符号中的至少三类。
-
-```powershell
-npm --prefix backend run admin:bootstrap
-```
-
-成功后立即清空 `.env` 中这两个临时变量。系统没有预设的通用管理员账号；同名管理员再次执行此命令会重置密码。
-
-### 5. 启动三个服务
-
-在仓库根目录分别打开三个 PowerShell 终端，依次执行：
-
-```powershell
-# 终端 1：后端 API
-npm --prefix backend run dev
-```
-
-```powershell
-# 终端 2：管理员 / 裁判端
-npm --prefix frontend run dev
-```
-
-```powershell
-# 终端 3：球员端
-npm --prefix player-frontend run dev
-```
-
-| 入口 | 地址 |
-| --- | --- |
-| 管理员登录 | http://localhost:5174/admin-login |
-| 裁判端 | http://localhost:5174/ |
-| 球员登录 / 注册 | http://127.0.0.1:5175/ |
-| 公开球队与赛程 | http://127.0.0.1:5175/public |
-| 后端健康检查 | http://127.0.0.1:3000/health |
-
-首次登录后，管理员需要创建并启用赛季、添加赛事并配置报名窗口，之后再进行球员/裁判注册审核、球队报名及赛程安排。新数据库初始没有业务数据。
-
-两个前端固定使用 5174、5175 端口，后端使用 3000。若端口被占用，请停止占用进程后重试；前端不会自动切换到其它端口。
-
-## 测试与构建
-
-无需数据库的单元测试和前端构建：
-
-```powershell
-npm --prefix backend run test:unit
-npm --prefix frontend test
-npm --prefix player-frontend test
-npm --prefix frontend run build
-npm --prefix player-frontend run build
-```
-
-完整后端测试需要运行 MySQL，并正确配置 `backend/.env`；也可复制 `backend/.env.test.example` 为 `backend/.env.test` 单独配置测试连接：
-
-```powershell
-npm --prefix backend test
-```
-
-API 测试会创建、重建并删除 `TEST_DB_NAME` 指定的数据库。该库名必须以 `_test` 结尾，并且不能等于开发数据库名。不要把测试配置指向已有业务数据库。
+- MySQL 8.0+
+- Node.js + Express + mysql2
+- Vue 3 + Vite + Vue Router + Axios
+- JWT 身份认证、bcryptjs 密码哈希、Multer 文件上传
+- Helmet 安全响应头、登录与注册限流、生产配置启动检查
+- 私有图片鉴权读取、数据库与上传文件配套备份
 
 ## 目录结构
 
 ```text
-backend/          Express API、业务逻辑、初始化/迁移脚本与测试
-frontend/         Vue 管理员及裁判端
-player-frontend/  Vue 球员端与公开查询页面
-shared-ui/        共用界面组件和样式
-shared-data/      共用业务选项
-db/               基础数据库结构与连续版本迁移
-docs/             业务规则和 API 参考
-deploy/           原项目的部署工具及测试依赖；本地启动无需执行
-.github/          自动化验证工作流
-名单导入模板.xlsx  管理员批量导入名单的空白模板
+RefWeb/
+├─ backend/                 后端 API、服务层和上传文件
+│  ├─ routes/
+│  ├─ services/
+│  ├─ utils/
+│  ├─ uploads/
+│  ├─ .env.example
+│  └─ server.js
+├─ frontend/                Vue 前端
+│  ├─ src/
+│  └─ .env.example
+├─ player-frontend/         独立球员 Vue 前端，共用后端
+├─ shared-ui/               两个前端共用的主题、框架、反馈、分页和交互保护
+├─ db/
+│  ├─ final_schema.sql      MySQL 8 全新数据库初始化脚本
+│  └─ migrations/          已有数据库的连续版本迁移
+└─ 名单导入模板.xlsx
 ```
 
-业务与接口资料见 [球员需求](docs/player-system-requirements.md)、[球员 API](docs/player-api-contract.md)、[裁判报名](docs/phase2-signup-contract.md) 和 [赛事与停赛规则](docs/competitions-discipline-contract.md)。课程的提案、SRS、建模与小组分工由团队在此基础上另行整理。
+## 本地启动
 
-## 常见问题
+### 1. 数据库
 
-- **`mysql` 命令找不到**：将 MySQL `bin` 目录加入 PATH，或使用 MySQL 客户端执行建库语句。
-- **数据库连接被拒绝 / 密码错误**：检查 MySQL 服务以及 `backend/.env` 的地址、端口和凭据。
-- **提示数据库迁移未完成**：执行 `npm --prefix backend run migrate`，再启动服务。
-- **端口被占用**：停止占用 3000、5174、5175 的旧进程，再启动本项目。
-- **页面没有赛事或报名入口**：先由管理员创建启用赛季、添加赛事并设置相应窗口。
+启动 Windows 上的 MySQL 80 服务：
+
+```powershell
+net start mysql80
+mysql -u root -p
+```
+
+首次建立空数据库时先导入初始化脚本：
+
+```powershell
+mysql -u root -p < db/final_schema.sql
+```
+
+> `db/final_schema.sql` 会删除并重建本项目的全部业务表。已有数据的数据库严禁重复执行，应使用下文的迁移命令。
+
+初始化脚本不再创建固定管理员。导入结构并执行迁移后，必须通过下文的安全初始化命令创建管理员。
+
+### 2. 后端
+
+```powershell
+cd backend
+Copy-Item .env.example .env
+npm install
+npm run migrate
+npm run admin:bootstrap
+npm start
+```
+
+`npm run migrate` 会先验证已有数据库结构，再只执行尚未应用的增量迁移，不会重建业务表。首次导入初始化脚本和以后拉取到新版本代码后都应先执行该命令。
+
+编辑 `backend/.env`，至少填写本机数据库密码、随机的 `JWT_SECRET`，并仅在执行 `npm run admin:bootstrap` 时临时填写 `ADMIN_BOOTSTRAP_USERNAME` 和 `ADMIN_BOOTSTRAP_PASSWORD`。管理员密码要求至少12位并包含至少三类字符。初始化完成后立即删除这两个临时变量。
+
+`backend/.env` 包含敏感信息，已被 Git 忽略，不应提交。生产环境还会拒绝弱 JWT、相对上传/备份目录、公开网卡监听以及未完成安全初始化的管理员。
+
+后端默认运行在 `http://localhost:3000`，健康检查地址为 `http://localhost:3000/health`。
+
+### 后端自动化测试
+
+在 `backend` 目录运行一条命令即可依次完成单元测试和 API 集成测试：
+
+```powershell
+npm test
+```
+
+API 集成测试会使用 `TEST_DB_NAME` 指定的独立数据库。数据库名必须以 `_test` 结尾且不能与 `DB_NAME` 相同；测试开始时会重建结构、自动执行全部迁移并生成最小账号和业务数据，结束时自动删除测试数据库和临时上传目录。默认可以复用 `.env` 中的本机数据库连接凭据，也可以复制 `.env.test.example` 为不提交 Git 的 `.env.test` 单独配置测试连接。该测试不会读取开发/生产业务库或真实上传目录。
+
+赛季注册接口统一位于 `/api/season-registration`：裁判端可读取当前状态并提交/重新提交申请；管理员端可分页查询、读取申请及追加式历史、通过、驳回、退回；赛程选派支持按姓名和学号搜索指定赛季审核通过且账号启用的裁判。
+
+管理员赛程列表默认只返回当前启用赛季，可通过 `season_id` 查看指定历史赛季；没有启用赛季时默认返回空列表。按比赛类型查询也受同一赛季限制。详情和报告仍可按比赛 ID 查看，历史数据不会因切换赛季改变。前端状态测试在 `frontend` 目录运行 `npm test`，赛季筛选专项验收见 [阶段 5A 验收记录](docs/phase5a-verification.md)。
+
+### 3. 前端
+
+另开一个终端：
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+前端固定运行在 `http://localhost:5174`；如果该端口已被占用，Vite 会直接报错而不会自动切换端口。如后端不在默认地址，复制 `frontend/.env.example` 为 `frontend/.env` 并修改 `VITE_API_BASE_URL`。
+
+## 保留旧账号和数据：追加测试样例（推荐）
+
+已有演示服务器请使用独立的 `demoAppend.js plan/append`，不要运行下面旧版的 RESET 工具。详见 [追加样例与服务器更新指南](docs/demo-append-server-guide.md)。
+
+- 每批新增 30 个裁判账号、4 名非系统裁判、14 支队伍、31 场比赛；其中历史测试赛季始终不启用，现有当前赛季不切换。
+- 覆盖六级裁判级别、足协是/否、独立随机密码、首次强制改密、注册审核状态、混合选派、管理员代填、已提交/修订/退回、工作台缺岗与资格失效、名单历史及跨页查询。
+- 同一批次已存在时直接跳过，不恢复初始密码、不覆盖人工修改；部分冲突拒绝补写。换全新批次号才追加下一批。
+- 只读预览为 `npm run seed:demo:plan -- --batch=p911-260906 --season-id=<当前赛季ID> --admin-id=<关联管理员ID>`；实际生成还需要独立的 `DEMO_APPEND_CONFIRM=APPEND_数据库名` 授权。生产环境再加 `DEMO_APPEND_ALLOW_PRODUCTION=true`。
+- 不创建新数据库、不新增迁移、不改原环境文件或上传图片；凭据只写入新建的私有 `.seed` 文件，不打印密码、不覆盖旧文件、不进入 Git。
+
+## 旧版演示数据重置（会清空旧数据，保留数据时禁用）
+
+`backend/scripts/demoSeed.js` 可一次生成赛季、裁判、队伍、球员名单和已完成裁判选派的赛程，适合快速进行界面和流程测试。它会清空当前数据库中除 `admin` 和 `schema_migrations` 外的全部业务数据，并删除受管上传目录中的旧测试文件，因此默认必须使用当前数据库名显式确认。
+
+本地开发数据库示例：
+
+```powershell
+cd backend
+$env:DEMO_SEED_CONFIRM='RESET_referee_system'
+npm run seed:demo -- --size=small --scenario=workflow
+Remove-Item Env:DEMO_SEED_CONFIRM
+```
+
+可选规模为 `small`、`medium`、`large`。默认 `medium` 会生成 20 名裁判、12 支队伍（每队 23 人）和 18 场赛程；账号密码及每场角色分配写入被 Git 忽略且权限受限的 `backend/demo-credentials.seed`，密码不会写进源码。
+
+默认场景为 `workflow`，适配赛季注册、审核和选派测试。每种规模的最后五个账号依次为：已通过但停用、审核中、已驳回、已退回、未注册；其余账号为已通过且启用。赛程仅使用后者，五个岗位互不重复，并保存选派姓名快照。
+
+| 规模 | 账号总数 | 已通过（含停用） | 停用账号 | 未注册/审核中/驳回/退回 | 可新选派 |
+| --- | ---: | ---: | ---: | --- | ---: |
+| small | 10 | 6 | 1 | 各 1 人 | 5 |
+| medium | 20 | 16 | 1 | 各 1 人 | 15 |
+| large | 100 | 96 | 1 | 各 1 人 | 95 |
+
+审核中、驳回和退回样例的赛季身高与账号身高相差 1 cm，方便查看资料差异；已提交申请带完整的提交/审核历史与原因。“未注册”账号没有申请行，可从首次提交开始测试。凭据文件增加 `expected_summary`（管理员概览初始计数）以及每个账号的状态、是否可选派和测试用途；停用账号不能登录，需管理员启用后才恢复。
+
+若仅需要全部账号都可以选派，使用 `--scenario=all-approved`。两种模式都保留原来的重置保护；执行会更换测试裁判密码，但不会修改管理员密码。单纯更新 Git 或启动后端不会自动重置数据。只想更新代码、不想丢失旧数据时，不要执行 `seed:demo`。
+
+只清空演示业务数据：
+
+```powershell
+$env:DEMO_SEED_CONFIRM='RESET_referee_system'
+npm run seed:demo:clear
+Remove-Item Env:DEMO_SEED_CONFIRM
+```
+
+生产配置下脚本还会要求 `DEMO_SEED_ALLOW_PRODUCTION=true`。该开关只适用于明确可重置的演示服务器，真实生产数据库禁止使用。服务器命令见 `deploy/README.md`。
+
+## 关键配置
+
+后端环境变量见 `backend/.env.example`：
+
+- `DB_HOST`、`DB_PORT`、`DB_USER`、`DB_PASSWORD`、`DB_NAME`：数据库连接
+- `JWT_SECRET`、`JWT_EXPIRES_IN`：登录令牌签名与有效期
+- `CORS_ORIGIN`：允许访问 API 的前端来源，多个来源用英文逗号分隔；生产同源部署时留空
+- `HOST`、`PORT`、`NODE_ENV`：监听地址、端口与运行环境；生产环境 `HOST` 必须为回环地址
+- `UPLOAD_DIR`、`BACKUP_DIR`：上传与备份目录；生产环境必须使用绝对路径
+- `TRUST_PROXY`：反向代理信任范围；单机 Nginx 部署使用 `loopback`
+
+前端通过 `VITE_API_BASE_URL` 配置后端根地址，代码会自动追加 `/api`。
+
+## 数据库迁移
+
+迁移命令需要在 `backend` 目录运行：
+
+```powershell
+npm run migrate:status
+npm run migrate
+npm run migrate:check
+```
+
+- `migrate:status`：只读显示本地迁移及数据库执行状态；
+- `migrate`：取得数据库迁移锁，验证现有结构并依次执行待执行迁移；
+- `migrate:check`：只读检查数据库是否为当前代码要求的版本。
+
+后端启动前会自动执行迁移状态检查。如果存在待执行迁移、迁移文件缺失、版本不连续或已执行文件被修改，后端会拒绝启动，并提示运行 `npm run migrate`。
+
+已有业务数据时的升级顺序：
+
+1. 同时备份 MySQL 数据库和 `backend/uploads`；
+2. 拉取代码并安装依赖；
+3. 运行 `npm run migrate:status` 查看待执行版本；
+4. 阅读对应迁移文件的 `description` 和 `rollback` 说明；
+5. 运行 `npm run migrate`；
+6. 运行 `npm run migrate:check` 和 `npm run audit`；
+7. 启动后端。
+
+迁移文件位于 `db/migrations`，详细的新增迁移规范见该目录的 README。已经执行的迁移文件不得修改、重命名或删除。MySQL 的 DDL 通常会隐式提交，因此高风险迁移必须先备份，并按照迁移文件中的回滚说明处理；系统不会提供可能误删数据的自动降级命令。
+
+## 构建检查
+
+```powershell
+cd frontend
+npm run build
+```
+
+构建产物位于 `frontend/dist`。部署时由 Nginx 反向代理 `/api`；上传图片不再作为公开静态目录暴露，而是通过 `/api/files` 在验证管理员或相关裁判身份后读取。
+
+Ubuntu 24.04 的生产环境模板、Nginx 配置、systemd 服务和备份定时器位于 `deploy/`。当前公网 IP 演示可以暂用 HTTP，但只能使用测试账号、测试密码和非敏感数据；正式使用前必须绑定域名并切换 HTTPS。
+
+## 数据与上传说明
+
+- 队伍名单建议使用根目录的 `名单导入模板.xlsx`。
+- 裁判证件照和比赛图片存放在配置的 `UPLOAD_DIR`，数据库保存兼容的相对引用；文件只通过鉴权 API 读取。
+- `.env`、`node_modules`、构建产物和用户上传文件均不应提交到 Git。
+- 当前报告与名单通过快照和名单批次保留历史展示信息，删除已被赛程或报告引用的数据会受到限制。
+- `npm run backup` 会在同一备份目录中保存 MySQL 导出、上传文件、迁移和文件校验清单。生产环境改由停服备份服务执行，备份仅 root 可读；具体操作见 [当前部署手册](deploy/PRODUCTION.md)。
+
+## 阶段 6/7 本地更新
+
+非系统裁判独立名单、混合搜索选派与管理员代非系统主裁填写已完成并提交 Git。详细本地验收、测试账号位置、权限和保留数据规则见 [阶段6/7验收指南](docs/phase67-verification.md)。
+
+## 阶段 8 本地更新
+
+管理员分区退回、独立修订、图片留存和报告版本历史已通过本地验收，负责人已授权提交 Git；云端部署待执行。详见 [阶段8验收指南](docs/phase8-verification.md) 与 [保留原数据的服务器更新步骤](docs/phase8-server-update.md)。
+
+既有库仅执行新增的 `0011_report_revision_history` 增量迁移，不重建账号或样例。升级前备份数据库和完整上传目录。审计在业务接口中只追加，已有报告历史无编辑/删除入口；这不是防数据库管理员篡改的外部存证系统。显式授权的整库演示重置会连同历史清除，绝不能用于保留数据的升级。旧图片仍被历史引用，不能按“当前报告未引用”自动清理。
+
+
+## 阶段 9—11 更新（已验收并授权 Git 发布）
+
+已完成随机临时密码与账号登录保护、脱敏安全事件、管理端筛选/分页/跨页导出、待处理工作台、队伍历史折叠与手机报告布局，以及 Chromium 端到端测试和 GitHub Actions 配置。
+
+详细功能、数据保留记录和逐项验收见 [阶段 9—11 验收指南](docs/phase911-verification.md)，服务器操作见 [保留原账号和数据的更新指南](docs/phase911-server-update.md)。日常本地库已备份后执行 `0012_login_security_events`；不重置既有账号、密码、比赛和报告。前后端 + `0012` 必须一起更新。负责人于 2026-09-06 确认阶段 9—11 云端已更新；之后追加测试样例请使用独立追加指南。GitHub CI 以对应提交的实际运行结果为准，不自动部署。
+
+自动化测试在本机运行：后端 `npm test`；前端 `npm test`、`npm run build`、`npm run test:e2e`。首次需 `npm ci` 与 `npx playwright install chromium`。测试只创建独立随机本机数据库，不接入日常账号或云端；禁止在生产环境运行。CI 的 Node 22 / MySQL 8 检查、旧迁移不可改写检查、浏览器测试、依赖审计全部通过后才考虑发布，正式运行还须阶段 12 的 HTTPS 和备份监控。

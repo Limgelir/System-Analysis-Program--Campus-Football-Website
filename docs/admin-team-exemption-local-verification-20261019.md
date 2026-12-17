@@ -1,6 +1,6 @@
 # 管理员直接编辑球队：自动审核与资格豁免本地验收
 
-日期：2026-10-19。用户要求先在本地验收，并明确确认“同时跳过球员资格，保留名单基本规则”。用户已确认本地验收通过，授权提交、推送并随后更新服务器；已完成生产发布，见[上线记录](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/admin-team-exemption-production-verification-20261019.md)。
+日期：2026-10-19。用户要求先在本地验收，并明确确认“同时跳过球员资格，保留名单基本规则”。用户已确认本地验收通过，授权提交、推送并随后更新服务器；已完成生产发布，见[上线记录](admin-team-exemption-production-verification-20261019.md)。
 
 ## 行为
 

@@ -34,7 +34,7 @@
 
 新增报告历史快照记录结束时间；已有历史快照不改写。裁判报名、赛程列表/详情、选派面板、履历、工作台、报告、球员公开赛程及CSV导出同步显示时间段。
 
-2026-10-15 用户本地验收通过后，已完成提交、推送和生产发布。应用版本 `7c1fddd`，先备份再应用0035增量迁移，后端及两个前端同步更新，实测停服21.766秒。详见[上线记录](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/schedule-time-replacement-production-verification-20261015.md)。
+2026-10-15 用户本地验收通过后，已完成提交、推送和生产发布。应用版本 `7c1fddd`，先备份再应用0035增量迁移，后端及两个前端同步更新，实测停服21.766秒。详见[上线记录](schedule-time-replacement-production-verification-20261015.md)。
 
 ## 验证命令
 

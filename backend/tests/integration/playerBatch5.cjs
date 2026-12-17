@@ -10,7 +10,9 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
   await t.test('第五批公开名单、历史赛季和扩展契约不泄露学号或内部报告',async()=>{
     [[season]]=await pool.query("SELECT * FROM seasons WHERE season_code='PB4'");[[team]]=await pool.query("SELECT * FROM team WHERE season_id=? AND team_name='第四批最终名单'",[season.id]);[[away]]=await pool.query('SELECT * FROM team WHERE season_id=? AND id<>? ORDER BY id LIMIT 1',[season.id,team.id]);
     player=await call('/api/player/login',{student_id:'PB3-2',password:'Player!Test2026'},null,'POST');manager=await call('/api/player/login',{student_id:'PB3-0',password:'Player!Test2026'},null,'POST');
-    const publicTeam=await call('/api/public/teams/'+team.id,undefined,null);assert.equal(publicTeam.players.length,1);assert.ok(publicTeam.players[0].is_foreign);assert.ok(publicTeam.players[0].is_sports_training);
+    const publicTeam=await call('/api/public/teams/'+team.id,undefined,null);assert.equal(publicTeam.players.length,1);assert.deepEqual(Object.keys(publicTeam.players[0]).sort(),['gender','id','is_captain','is_goalkeeper','jersey_number','player_name']);
+    const teammate=await call('/api/player/team-results/'+team.id,undefined,player.token);
+    assert.ok(teammate.players[0].is_foreign);assert.ok(teammate.players[0].is_sports_training);
     const forbidden=/student_id|profile_snapshot|password|file_path|actor_|referee|player_account_id|remark/;assert.doesNotMatch(JSON.stringify(publicTeam),forbidden);
     const all=await call(`/api/public/teams?season_id=${season.id}&league_type=足协杯`,undefined,null);assert.ok(all.every(v=>v.season_id===season.id&&v.league_type==='足协杯'));
     const mine=await call('/api/player/my-teams',undefined,player.token);assert.ok(mine.some(v=>v.id===team.id&&v.is_member&&v.can_manage));
@@ -43,11 +45,63 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
     assert.equal((await call('/api/public/matches/'+match.id,undefined,null)).rosters.find(v=>v.team_id===team.id).players[0].player_name,oldName);
     assert.equal((await result()).result.goals[0].player_name,oldName);
   });
+  await t.test('退队成员仅能读取同队当场的内部资料，主客两队分别判断', async () => {
+    const former = await call('/api/player/login',{student_id:'PB3-2',password:'Player!Test2026'},null,'POST');
+    const url = '/api/player/match-rosters/' + match.id;
+    const side = (response, id) => response.rosters.find(r => r.team_id === id).players;
+    const publicRoster = await call('/api/public/matches/' + match.id, undefined, null);
+    assert.deepEqual(await call(url, undefined, former.token), publicRoster);
+    const home = await call(url, undefined, player.token);
+    assert.ok(side(home, team.id)[0].is_foreign);
+    assert.deepEqual(side(home, away.id), side(publicRoster, away.id));
+
+    const [member] = await pool.execute(
+      'INSERT INTO team_player (roster_batch_id,team_id,player_account_id,jersey_number,player_name) VALUES (?,?,?,?,?)',
+      [p.roster_batch_id, team.id, former.id, '38', former.name]);
+    let newer, applicationMember;
+    try {
+      const [[published]] = await pool.execute('SELECT application_id FROM team_roster_batches WHERE id=?', [p.roster_batch_id]);
+      const [applied] = await pool.execute(
+        'INSERT INTO team_application_members (application_id,player_id,jersey_number,profile_snapshot) VALUES (?,?,?,?)',
+        [published.application_id, former.id, '38', JSON.stringify({name:former.name,college:former.college,gender:former.gender})]);
+      applicationMember = applied.insertId;
+      const [batch] = await pool.execute(
+        'INSERT INTO team_roster_batches (team_id,season_id,version_no,effective_from) SELECT ?,?,MAX(version_no)+1,? FROM team_roster_batches WHERE team_id=?',
+        [team.id, season.id, businessDate(), team.id]);
+      newer = batch.insertId;
+      await pool.execute('INSERT INTO team_player (roster_batch_id,team_id,jersey_number,player_name) VALUES (?,?,?,?)',
+        [newer, team.id, '41', '后续名单成员']);
+      const current = await call('/api/player/team-results/' + team.id, undefined, former.token);
+      assert.equal(current.players[0].player_name,'后续名单成员');
+      assert.ok(!Object.hasOwn(current.players[0],'college'));
+      const historical = await call(url, undefined, former.token);
+      assert.ok(side(historical, team.id).find(row => row.id === p.id).is_foreign);
+      assert.deepEqual(side(historical, away.id), side(publicRoster, away.id));
+      const application = await call('/api/player/team-applications/' + published.application_id, undefined, former.token);
+      assert.equal(application.members.find(row => row.player_id === player.id).name, p.player_name);
+    } finally {
+      if (applicationMember) await pool.execute('DELETE FROM team_application_members WHERE id=?', [applicationMember]);
+      await pool.execute('DELETE FROM team_player WHERE id=?', [member.insertId]);
+      if (newer) {
+        await pool.execute('DELETE FROM team_player WHERE roster_batch_id=?', [newer]);
+        await pool.execute('DELETE FROM team_roster_batches WHERE id=?', [newer]);
+      }
+    }
+  });
   await t.test('系统裁判员退回保留正式结果，重提替换且不累计；并发修订只接受一个版本',async()=>{
     // 前面的演示 CLI 用例重建了隔离裁判账号；为本场取现存账号生成测试会话。
     const [[ref]]=await pool.query('SELECT id,token_version FROM referee WHERE is_active=1 AND must_change_password=0 ORDER BY id LIMIT 1');mainId=ref.id;mainToken=require('jsonwebtoken').sign({id:ref.id,role:'referee',tokenVersion:ref.token_version},process.env.JWT_SECRET);
     const reg=await call('/api/season-registration/current/submit',{name:'第五批系统裁判员',height_cm:175,weight_kg:65,college:'土木工程学院',grade:'二级',match_types:['足协杯']},mainToken,'POST',null,201);
     await call(`/api/season-registration/admin/${reg.id}/approve`,{reason:'测试资格'},admin,'POST');
+    const teamUrl = '/api/team/' + team.id;
+    const currentRoster = await call(teamUrl + '/current-roster', undefined, mainToken);
+    assert.ok(!Object.hasOwn(currentRoster.team,'manager_player_id'));
+    assert.deepEqual(Object.keys(currentRoster.players[0]).sort(), ['gender','id','is_captain','is_goalkeeper','jersey_number','player_name']);
+    const batches = await call(teamUrl + '/roster-batches', undefined, mainToken);
+    assert.ok(batches.batches.every(batch => !Object.hasOwn(batch,'metadata_snapshot')));
+    const oldRoster = await call(teamUrl + '/roster-batches/' + p.roster_batch_id, undefined, mainToken);
+    assert.deepEqual(Object.keys(oldRoster.players[0]).sort(), Object.keys(currentRoster.players[0]).sort());
+    assert.ok((await call(teamUrl + '/current-roster')).players[0].is_foreign);
     match=await call('/api/schedule',{team_a_id:team.id,team_b_id:away.id,match_type:'足协杯',match_time: '00:00', match_date: businessDate(),field_order:151,main_referee_id:mainId},admin,'POST');
     await call(`/api/report/schedule/${match.id}/main`,goalData,mainToken,'POST');await call(`/api/report/schedule/${match.id}/main/submit`,{},mainToken,'POST');
     assert.equal((await result()).my_goals,2);

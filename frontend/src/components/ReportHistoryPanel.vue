@@ -28,8 +28,10 @@
           <div v-for="side in ['before','after']" :key="side" class="snapshot-cell">
             <h4>{{ side === 'before' ? '操作前' : '操作后' }}</h4>
             <ReportSnapshot :snapshot="detail[`${side}_snapshot`]" />
-            <button v-if="detail[`${side}_snapshot`]?.data?.fourth_official_image_path" @click="loadImage(side)" :disabled="imageLoading">查看{{ side === 'before' ? '操作前' : '操作后' }}图片</button>
-            <img v-if="imageUrls[side]" :src="imageUrls[side]" :alt="`${side === 'before' ? '操作前' : '操作后'}${detail[`${side}_snapshot`]?.match?.futsal?'比赛记录单':'第四官员记录单'}历史图片`" />
+            <div v-for="(_,index) in snapshotImages(side)" :key="index">
+              <button @click="loadImage(side,index)" :disabled="imageLoading">查看{{ side==='before'?'操作前':'操作后' }}图片 {{ index+1 }}</button>
+              <img v-if="imageUrls[side+index]" :src="imageUrls[side+index]" :alt="(side==='before'?'操作前':'操作后')+'历史记录单 '+(index+1)" />
+            </div>
           </div>
         </div>
       </div>
@@ -64,9 +66,11 @@ export default {
       catch(error){if(requestId===this.detailRequestId)this.error=error?.response?.data?.message||'读取历史详情失败'}
       finally{if(requestId===this.detailRequestId)this.detailLoading=false}
     },
-    async loadImage(side){
+    snapshotImages(side){const data=this.detail?.[side+'_snapshot']?.data;return data?.fourth_official_image_paths || (data?.fourth_official_image_path?[data.fourth_official_image_path]:[])},
+    async loadImage(side,index){
+      const key=side+index
       const id=this.detail.id,requestId=this.detailRequestId;this.imageLoading=true;this.error=''
-      try{const blob=await fileAPI.getHistoryImage(this.scheduleId,id,side);if(requestId!==this.detailRequestId)return;if(this.imageUrls[side])URL.revokeObjectURL(this.imageUrls[side]);this.imageUrls[side]=URL.createObjectURL(blob)}
+      try{const blob=await fileAPI.getHistoryImage(this.scheduleId,id,side,index);if(requestId!==this.detailRequestId)return;if(this.imageUrls[key])URL.revokeObjectURL(this.imageUrls[key]);this.imageUrls[key]=URL.createObjectURL(blob)}
       catch(error){if(requestId===this.detailRequestId)this.error='读取历史图片失败，请确认网络或联系管理员检查文件'}
       finally{if(requestId===this.detailRequestId)this.imageLoading=false}
     }

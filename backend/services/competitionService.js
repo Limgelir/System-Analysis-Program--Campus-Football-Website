@@ -21,7 +21,14 @@ const ADDED_COMPETITION_SQL = `(
 async function list(seasonId, c = pool) {
   const scope = await resolveSeasonScope(c, seasonId);
   if (!scope.selected_season) return { ...scope, competitions: [], presets: PRESETS };
-  const [competitions] = await c.execute(`SELECT c.id,c.season_id,c.league_type,c.is_enabled,c.yellow_threshold,c.yellow_suspension,c.red_threshold,c.red_suspension FROM season_competitions c WHERE c.season_id=? AND ${ADDED_COMPETITION_SQL} ORDER BY c.id`,[scope.selected_season.id]);
+  const [competitions] = await c.execute(`SELECT (ev.edition_id IS NOT NULL) has_published_format,
+    IF(ev.edition_id IS NULL,0,COALESCE(JSON_CONTAINS(ed.ranking_visibility,'true','$.standings')
+      OR JSON_CONTAINS(ed.ranking_visibility,'true','$.scorers') OR JSON_CONTAINS(ed.ranking_visibility,'true','$.cleanSheets'),0)) has_public_rankings,
+    c.id,c.season_id,c.league_type,c.is_enabled,c.yellow_threshold,c.yellow_suspension,c.red_threshold,c.red_suspension
+    FROM season_competitions c LEFT JOIN edition_terms et ON et.competition_id=c.id
+    LEFT JOIN competition_editions ed ON ed.id=et.edition_id LEFT JOIN edition_versions ev ON ev.edition_id=ed.id
+      AND ev.version_no=ed.published_version AND JSON_CONTAINS(ev.configuration,JSON_OBJECT('id',c.id),'$.terms')
+    WHERE c.season_id=? AND ${ADDED_COMPETITION_SQL} ORDER BY c.id`,[scope.selected_season.id]);
   return { ...scope, competitions, presets: PRESETS };
 }
 async function requireCompetition(c, seasonId, name) {

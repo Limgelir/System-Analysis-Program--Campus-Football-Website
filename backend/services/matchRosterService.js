@@ -8,7 +8,7 @@ const { businessDate } = require('../utils/competitionTime');
 async function selection(c, schedule, teamId) {
   const [[saved]] = await w.sql(c, 'SELECT * FROM match_roster_selections WHERE schedule_id=? AND team_id=?', [schedule.id, teamId]);
   if (saved) return saved;
-  const batch = await rosters.effectiveBatch(teamId, schedule.match_date, c);
+  const batch = schedule.match_date ? await rosters.effectiveBatch(teamId, schedule.match_date, c) : null;
   return { schedule_id: schedule.id, team_id: teamId, roster_batch_id: batch?.id || null, revision: 0, selection_reason: '按比赛日期读取有效名单' };
 }
 async function record(c, schedule, teamId, batchId, reason, user, operation, previous) {
@@ -37,18 +37,20 @@ async function preserveTeamMatches(c, teamId) {
   for (const match of matches) await freeze(c, match, '球队名单变更前，保留已有当天及过往比赛和已开始报告的名单');
 }
 async function preserveRegistrationMatches(c, teamId) {
-  const [matches] = await w.sql(c, 'SELECT * FROM match_schedules WHERE team_a_id=? OR team_b_id=? ORDER BY id FOR UPDATE', [teamId, teamId]);
+  const [matches] = await w.sql(c, 'SELECT * FROM match_schedules WHERE match_date IS NOT NULL AND (team_a_id=? OR team_b_id=?) ORDER BY id FOR UPDATE', [teamId, teamId]);
   for (const match of matches) {
     const current = await selection(c, match, teamId);
     if (!current.revision) await record(c, match, teamId, current.roster_batch_id, '球队报名撤销通过，保留已有赛程名单', null, 'preserved', current);
   }
 }
-async function read(c, schedule) {
+async function read(c, schedule, options) {
   const items = [];
   for (const teamId of [schedule.team_a_id, schedule.team_b_id]) {
     const selected = await selection(c, schedule, teamId);
-    const batch = selected.roster_batch_id ? (await w.sql(c, 'SELECT id,version_no,effective_from,approved_at,source_type FROM team_roster_batches WHERE id=?', [selected.roster_batch_id]))[0][0] : null;
-    items.push({ ...selected, batch, players: selected.roster_batch_id ? await rosters.roster(selected.roster_batch_id, { connection: c }) : [] });
+    const batch = selected.roster_batch_id ? (await w.sql(c, 'SELECT id,version_no,effective_from,approved_at,source_type,metadata_snapshot FROM team_roster_batches WHERE id=?', [selected.roster_batch_id]))[0][0] : null;
+    const manager = await require('./disciplineManager').manager(c,teamId,batch, schedule.match_date ? schedule.match_date + ' ' + (schedule.match_time || '23:59:59') : null, options);
+    if (batch) delete batch.metadata_snapshot;
+    items.push({ ...selected, batch, manager, players: selected.roster_batch_id ? await rosters.roster(selected.roster_batch_id, { connection: c }) : [] });
   }
   return items;
 }
@@ -71,10 +73,11 @@ async function detailIn(c, scheduleId, user) {
   const started=Boolean(schedule.main_report_started_at||schedule.supervisor_review_started_at||schedule.main_revision||schedule.supervisor_revision);
   for(const item of items){
     item.edit_mode=null;
-    if(schedule.match_date>businessDate())item.edit_block_reason='未来比赛按比赛日期自动读取有效名单，比赛当天起可由管理员指定。';
+    if(!schedule.match_date)item.edit_block_reason='延期时间待定，确定补赛日期后再核对名单。';
+    else if(schedule.match_date>businessDate())item.edit_block_reason='未来比赛按比赛日期自动读取有效名单，比赛当天起可由管理员指定。';
     else if(!started)item.edit_mode='select';
     else if(!item.players.length){
-      const [[used]]=await c.execute(`SELECT EXISTS(SELECT 1 FROM match_cards WHERE report_id=? AND team_id=?)
+      const [[used]]=await c.execute(`SELECT EXISTS(SELECT 1 FROM match_cards WHERE report_id=? AND team_id=? AND team_player_id IS NOT NULL)
         OR EXISTS(SELECT 1 FROM match_goals WHERE report_id=? AND player_team_id=?) AS has_records`,[schedule.report_id,item.team_id,schedule.report_id,item.team_id]);
       if(!used.has_records)item.edit_mode='fill_missing';
       else item.edit_block_reason='已有进球或红黄牌引用该队球员，不能补换名单。';

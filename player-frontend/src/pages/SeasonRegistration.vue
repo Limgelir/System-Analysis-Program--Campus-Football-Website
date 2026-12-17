@@ -7,7 +7,7 @@
     <p v-if="loading && !data" class="muted">正在读取本季注册信息…</p>
     <section v-if="data && !data.season" class="card empty"><h2>暂无启用赛季</h2><p>你仍然可以管理账号资料；管理员启用赛季后再来查看。</p></section>
     <template v-if="data?.season">
-      <section class="card registration-status"><span :class="['status', data.status]">{{ labels[data.status] }}</span><h2>{{ data.message }}</h2><p class="muted">个人注册时间（北京时间）：{{ time(data.registration_opens_at) }} 至 {{ time(data.registration_closes_at) }}</p><p v-if="!data.registration_opens_at" class="field-help">管理员尚未设置个人注册窗口。</p><p v-if="['upcoming','closed'].includes(data.window_status) && !data.is_correction" class="field-help">{{ data.window_status === 'upcoming' ? '还未到开放时间。' : '正常注册已截止。' }}</p>
+      <section class="card registration-status"><span :class="['status', data.status]">{{ data.status==='approved' && data.registration?.inherited_from_id?'本季已通过（沿用历史审核）':labels[data.status] }}</span><h2>{{ data.message }}</h2><p class="muted">个人注册时间（北京时间）：{{ time(data.registration_opens_at) }} 至 {{ time(data.registration_closes_at) }}</p><p v-if="!data.registration_opens_at" class="field-help">管理员尚未设置个人注册窗口。</p><p v-if="['upcoming','closed'].includes(data.window_status) && !data.is_correction" class="field-help">{{ data.window_status === 'upcoming' ? '还未到开放时间。' : '正常注册已截止。' }}</p>
         <div v-if="data.registration?.return_reason" class="notice review-reason"><strong>{{ data.status === 'revoked' ? '撤销原因' : data.status === 'returned' ? '退回理由' : '审核说明' }}</strong><p>{{ data.registration.return_reason }}</p></div>
         <p v-if="data.is_correction" class="field-help">退回或资格撤销后，可在截止后补正重提；通过新审核前不具备当季参赛资格。</p>
         <button v-if="data.can_withdraw" class="secondary" :disabled="busy" @click="withdraw">撤回申请</button><p v-if="data.can_withdraw" class="field-help">撤回后再次提交必须处于正常个人注册窗口内；截图历史仍会保留。</p>
@@ -36,7 +36,7 @@ const data = ref(null), loading = ref(false), busy = ref(false), error = ref('')
 const registrations=ref([]),historyId=ref('')
 let requestKey = '', sequence = 0
 const labels = { unsubmitted: '未注册', pending: '待审核', approved: '已注册', returned: '已退回', withdrawn: '已撤回', revoked: '资格已撤销' }
-const operations = { submitted: '提交材料', withdrawn: '本人撤回', approved: '审核通过', returned: '管理员退回', revoked: '管理员撤销资格' }
+const operations = { identity_carry:'关联后承接本季资格', inherited:'沿用历史审核', submitted: '提交材料', withdrawn: '本人撤回', approved: '审核通过', returned: '管理员退回', revoked: '管理员撤销资格' }
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '未设置'
 const chosenFile = computed(() => data.value?.files.find(f => f.id === selectedFile.value))
 function clearFile(resetInput = true) { if (preview.value) URL.revokeObjectURL(preview.value); preview.value = ''; selected.value = null; requestKey = ''; if (resetInput && input.value) input.value.value = '' }

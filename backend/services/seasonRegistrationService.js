@@ -170,6 +170,7 @@ function eventSnapshot(row) {
     reviewed_at: formatted.reviewed_at,
     reviewed_by_admin_id: formatted.reviewed_by_admin_id,
     review_reason: formatted.review_reason,
+    ...(formatted.carried_from_id?{carried_from_id:formatted.carried_from_id}:{}),
     application_version: formatted.application_version
   };
 }
@@ -231,6 +232,25 @@ async function insertEvent(connection, options) {
 }
 
 class SeasonRegistrationService {
+  async carryCurrent(connection,primaryId,historyId,adminId){
+    const season=await getActiveSeason(connection,{forUpdate:true});
+    if(!season)return;
+    const [records]=await connection.execute('SELECT * FROM referee_season_registrations WHERE season_id=? AND referee_id IN (?,?) ORDER BY id FOR UPDATE',[season.id,historyId,primaryId]);
+    const old=records.find(r=>r.referee_id===historyId),before=records.find(r=>r.referee_id===primaryId);
+    if(old?.status!=='approved')return;
+    if(before && ['pending','approved'].includes(before.status))throw createError('新身份有重叠的本季裁判注册，请先逐项核对',409);
+    const reason='经本人核验承接裁判注册 #'+old.id+'，原申请第 '+old.application_version+' 版';
+    const [result]=await connection.execute(`INSERT INTO referee_season_registrations
+      (season_id,referee_id,name_snapshot,height_cm_snapshot,weight_kg_snapshot,college_snapshot,grade_snapshot,match_types_snapshot,status,submitted_at,reviewed_at,reviewed_by_admin_id,review_reason,carried_from_id)
+      VALUES (?,?,?,?,?,?,?,?,'approved',?,?,?,?,?)
+      ON DUPLICATE KEY UPDATE status='approved',name_snapshot=VALUES(name_snapshot),height_cm_snapshot=VALUES(height_cm_snapshot),weight_kg_snapshot=VALUES(weight_kg_snapshot),
+        college_snapshot=VALUES(college_snapshot),grade_snapshot=VALUES(grade_snapshot),match_types_snapshot=VALUES(match_types_snapshot),submitted_at=VALUES(submitted_at),
+        reviewed_at=VALUES(reviewed_at),reviewed_by_admin_id=VALUES(reviewed_by_admin_id),review_reason=VALUES(review_reason),carried_from_id=VALUES(carried_from_id),application_version=application_version+1`,
+      [season.id,primaryId,old.name_snapshot,old.height_cm_snapshot,old.weight_kg_snapshot,old.college_snapshot,old.grade_snapshot,JSON.stringify(parseJsonArray(old.match_types_snapshot)),old.submitted_at,old.reviewed_at,old.reviewed_by_admin_id,reason,old.id]);
+    const after=await getRegistrationRow(connection,before?.id||result.insertId);
+    await insertEvent(connection,{before,after,eventType:'approved',actorType:'admin',actorId:adminId,reason});
+  }
+
   async getCurrentForReferee(refereeId) {
     const normalizedRefereeId = parsePositiveInteger(refereeId, '裁判 ID');
     const connection = await pool.getConnection();
@@ -342,7 +362,7 @@ class SeasonRegistrationService {
           `UPDATE referee_season_registrations
               SET name_snapshot = ?, height_cm_snapshot = ?, weight_kg_snapshot = ?,
                   college_snapshot = ?, grade_snapshot = ?, match_types_snapshot = ?,
-                  status = 'pending', submitted_at = NOW(), reviewed_at = NULL,
+                  carried_from_id = NULL, status = 'pending', submitted_at = NOW(), reviewed_at = NULL,
                   reviewed_by_admin_id = NULL, review_reason = NULL,
                   application_version = application_version + 1
             WHERE id = ?`,
@@ -633,6 +653,13 @@ class SeasonRegistrationService {
         actorId: normalizedAdminId,
         reason
       });
+      if(action==='return'){
+        const [related]=await connection.execute("SELECT * FROM referee_season_registrations WHERE season_id=? AND id<>? AND status='approved' AND (carried_from_id=? OR id=?) FOR UPDATE",[before.season_id,id,id,before.carried_from_id]);
+        for(const previous of related){
+          await connection.execute("UPDATE referee_season_registrations SET status='returned',reviewed_at=NOW(),reviewed_by_admin_id=?,review_reason=? WHERE id=?",[normalizedAdminId,reason,previous.id]);
+          await insertEvent(connection,{before:previous,after:await getRegistrationRow(connection,previous.id),eventType:'returned',actorType:'admin',actorId:normalizedAdminId,reason});
+        }
+      }
 
       await connection.commit();
       return formatRegistration(after);
@@ -662,7 +689,7 @@ class SeasonRegistrationService {
       );
       if (!seasonRows[0]) throw createError('赛季不存在', 404, 'SEASON_NOT_FOUND');
 
-      const where = ["rsr.season_id = ?", "rsr.status = 'approved'", 'r.is_active = 1'];
+      const where = ["rsr.season_id = ?", "rsr.status = 'approved'", 'r.is_active = 1',"NOT EXISTS(SELECT 1 FROM account_identity_links l WHERE l.role='referee' AND l.history_id=r.id)"];
       const params = [seasonId];
       const query = String(options.query || '').trim();
       if (query) {

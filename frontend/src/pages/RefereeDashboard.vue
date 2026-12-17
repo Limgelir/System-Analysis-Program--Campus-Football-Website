@@ -40,6 +40,24 @@
         <button @click="goToStats" class="secondary-btn large">我的执法统计</button>
       </div>
 
+      <section v-if="!refereeInfo?.must_change_password" class="records-section reminders" aria-label="报告提醒">
+        <h2>报告提醒 <small v-if="!assignmentsLoading && !assignmentsError">{{ reportReminders.length }}</small></h2>
+        <p v-if="assignmentsError" role="alert">{{ assignmentsError }} <button class="text-btn" @click="loadMyAssignments">重试</button></p>
+        <p v-else-if="assignmentsLoading">正在读取报告状态…</p>
+        <p v-else-if="!reportReminders.length">当前没有待处理的报告。</p>
+        <ul v-else><li v-for="n in reportReminders" :key="n.match.id+'-'+n.role">
+          <div><strong>{{ n.label }} · {{ n.status }}</strong><br>{{ formatMatchDate(n.match.match_date) }} · {{ getDisplayTeams(n.match) }}</div>
+          <RouterLink :to="'/referee-report/'+n.match.id">{{ n.returned?'查看退回并重填':'去填写' }}</RouterLink>
+        </li></ul>
+      </section>
+
+      <section v-if="postponedAssignments.length" class="records-section" aria-label="原选派变更">
+        <h2>原选派因延期取消</h2>
+        <ul><li v-for="match in postponedAssignments" :key="match.id">{{ match.match_type }} · {{ match.field_order }} · {{ getDisplayTeams(match) }} · {{ match.match_date ? '补赛 '+match.match_date+' '+displayMatchTime(match.match_time,match.match_end_time) : '延期，时间待定' }}</li></ul>
+        <RouterLink to="/referee-signups">查看报名窗口</RouterLink>
+      </section>
+
+      <CompletionDialog v-if="completionMatch" :matches="[completionMatch]" @close="completionMatch=null" @saved="completionMatch=null;loadMyAssignments()" @refresh="completionMatch=null;loadMyAssignments()" />
       <SeasonRegistrationCard ref="seasonRegistration" id="season-registration" @summary="seasonSummary = $event" />
 
       <div id="assignments" class="records-section">
@@ -61,9 +79,9 @@
 
         <div v-else-if="$studioEnabled" class="studio-match-list">
           <article v-for="schedule in myAssignments" :key="schedule.id" class="studio-match">
-            <div class="studio-match-meta"><span>{{ formatMatchDate(schedule.match_date) }} / {{ displayMatchTime(schedule.match_time, schedule.match_end_time) }}</span><span>{{ schedule.match_type || '正式选派' }}</span></div>
+            <div class="studio-match-meta"><span>{{ schedule.postponement_status==='rescheduled'?'补赛 · ':'' }}{{ formatMatchDate(schedule.match_date) }} / {{ displayMatchTime(schedule.match_time, schedule.match_end_time) }}</span><span>{{ schedule.match_type || '正式选派' }}</span></div>
             <div class="studio-match-teams"><span>{{ schedule.team_a_name_snapshot || schedule.teams?.home?.display_name || schedule.teams?.home?.name_snapshot || '主队' }}</span><strong>{{ schedule.score_display === '-' ? 'VS' : schedule.score_display }}</strong><span>{{ schedule.team_b_name_snapshot || schedule.teams?.away?.display_name || schedule.teams?.away?.name_snapshot || '客队' }}</span></div>
-            <div class="studio-match-bottom"><div><span>{{ venueText(schedule) }}</span><span>{{ getRoleLabel(schedule) }}</span><span>场序 {{ schedule.field_order ?? '—' }}</span></div><button @click="goToReport(schedule)">报告详情 ↗</button></div>
+            <div class="studio-match-bottom"><div><span>{{ venueText(schedule) }}</span><span>{{ getRoleLabel(schedule) }}</span><span>场序 {{ schedule.field_order ?? '—' }}</span></div><button v-if="canConfirmCompletion(schedule)" @click="completionMatch=schedule">确认已完赛</button><span v-else-if="schedule.completion?.state==='confirmed'">已完赛</span><button @click="goToReport(schedule)">报告详情 ↗</button></div>
             <p v-if="schedule.report_main_status === 'returned' || schedule.report_supervisor_status === 'returned'" class="password-warning">{{ schedule.report_main_status === 'returned' ? '裁判员区已退回' : '' }} {{ schedule.report_supervisor_status === 'returned' ? '裁判监督区已退回' : '' }}，进入报告查看原因</p>
           </article>
         </div>
@@ -81,12 +99,13 @@
             <div class="match-details">
               <span>身份：{{ getRoleLabel(schedule) }}</span>
               <span>场序：{{ schedule.field_order ?? '-' }}</span>
-              <span>日期：{{ formatMatchDate(schedule.match_date) }} · {{ displayMatchTime(schedule.match_time, schedule.match_end_time) }}</span>
+              <span>日期：{{ schedule.postponement_status==='rescheduled'?'补赛 · ':'' }}{{ formatMatchDate(schedule.match_date) }} · {{ displayMatchTime(schedule.match_time, schedule.match_end_time) }}</span>
               <span>场地：{{ venueText(schedule) }}</span><span>类型：{{ schedule.match_type || '-' }}</span>
               <span v-if="schedule.report_main_status === 'returned' || schedule.report_supervisor_status === 'returned'" class="password-warning">{{ schedule.report_main_status === 'returned' ? '裁判员区已退回' : '' }} {{ schedule.report_supervisor_status === 'returned' ? '裁判监督区已退回' : '' }}，进入报告查看原因</span>
             </div>
 
             <div class="match-actions">
+              <button v-if="canConfirmCompletion(schedule)" class="small" @click="completionMatch=schedule">确认已完赛</button><span v-else-if="schedule.completion?.state==='confirmed'">已完赛</span>
               <button class="small" @click="goToReport(schedule)">报告详情</button>
             </div>
           </div>
@@ -98,6 +117,7 @@
       <div class="modal-content">
         <div class="modal-header">
           <h2>裁判设置</h2>
+          <RouterLink v-if="!refereeInfo?.must_change_password" to="/referee-identities">修改学号、关联账号或切换身份</RouterLink>
           <button class="close-btn" @click="closeSettings">×</button>
         </div>
 
@@ -145,6 +165,7 @@
 </template>
 
 <script>
+import { showActionError } from '../../../shared-ui/errorFeedback.js'
 import RefereeGradeSettings from '../components/RefereeGradeSettings.vue'
 import RefereeCollegeSettings from '../components/RefereeCollegeSettings.vue'
 import collegeCatalog from '../../../shared-data/colleges.json'
@@ -152,6 +173,7 @@ import { venueText } from '../utils/matchSignup.js'
 import { displayMatchTime, compareMatchSchedule } from '../utils/matchTime.js'
 import { refereeAPI, scheduleAPI } from '../api/index.js'
 import { clearAuth } from '../utils/auth'
+import CompletionDialog from '../components/CompletionDialog.vue'
 import SeasonRegistrationCard from '../components/SeasonRegistrationCard.vue'
 
 const ROLE_LABEL_MAP = Object.freeze({
@@ -190,8 +212,24 @@ function extractNullableInt(value) {
 
 export default {
   name: 'RefereeDashboard',
-  components: { SeasonRegistrationCard, RefereeGradeSettings, RefereeCollegeSettings },
+  components: { CompletionDialog, SeasonRegistrationCard, RefereeGradeSettings, RefereeCollegeSettings },
   computed: {
+    reportReminders() {
+      const now=Date.now()
+      const notices=[]
+      for(const match of this.myAssignments){
+        const due=Date.parse(String(match.match_date).slice(0,10)+'T'+(match.match_end_time || match.match_time || '00:00')+':00+08:00') <= now
+        for(const role of match.my_role_codes || []){
+          const main=role==='main'
+          if(!main && (role!=='supervisor' || !match.supervisor_required)) continue
+          const status=main?match.report_main_status:match.report_supervisor_status
+          const started=main?match.main_report_started_at:match.supervisor_review_started_at
+          if(!match.report_exists || status==='submitted' || (status!=='returned' && !due)) continue
+          notices.push({match,role,returned:status==='returned',label:main?'裁判员报告':'裁判监督报告',status:status==='returned'?'已退回':started?'草稿待提交':'待填写'})
+        }
+      }
+      return notices.sort((a,b)=>Number(b.returned)-Number(a.returned))
+    },
     logoUrl() {
       return '/brand-logo.png'
     }
@@ -200,6 +238,8 @@ export default {
     return {
       refereeInfo: null,
       seasonSummary: null,
+      completionMatch: null,
+      postponedAssignments: [],
       myAssignments: [],
       assignmentsLoading: false,
       assignmentsError: '',
@@ -308,11 +348,13 @@ export default {
           rawList = response.schedules
         }
 
+        this.postponedAssignments = response?.meta?.postponed_assignments || []
         this.myAssignments = rawList
           .map(item => this.buildAssignmentRecord(item))
           .sort((a, b) => compareMatchSchedule(a, b, true))
       } catch (error) {
         console.error('加载我的执法列表失败:', error)
+        this.postponedAssignments = []
         this.myAssignments = []
         this.assignmentsError = '加载执法列表失败，请稍后重试'
       } finally {
@@ -350,9 +392,10 @@ export default {
     formatMatchDate(dateString) {
       return dateString ? String(dateString).slice(0, 10) : '-'
     },
+    canConfirmCompletion(s) { return s.completion?.state==='verify' && s.my_role_codes?.includes('main') },
     goToReport(schedule) {
       if (!schedule?.id) {
-        alert('无法获取赛程ID')
+        showActionError('无法获取赛程ID')
         return
       }
       this.$router.push(`/referee-report/${schedule.id}`)
@@ -466,6 +509,7 @@ export default {
 <style scoped>
 @layer legacy {
 
+.reminders ul{list-style:none;padding:0}.reminders li{display:flex;justify-content:space-between;gap:1rem;align-items:center;border-top:1px solid #dce3eb;padding:.75rem 0}.reminders small{font-size:.8em}.reminders a{flex-shrink:0}
 .association-settings { display: grid; gap: 12px; padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid #ddd; }
 .association-settings h3, .settings-form h3 { margin: 0 0 12px; }
 .association-hint { margin: 0; color: #555; font-size: 14px; line-height: 1.6; }

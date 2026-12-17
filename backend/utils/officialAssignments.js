@@ -24,8 +24,14 @@ function selectionFor(schedule, role) {
 async function hydrate(c, schedules) {
   if (!schedules.length) return schedules;
   const [rows] = await c.query(`SELECT * FROM match_official_assignments WHERE schedule_id IN (${schedules.map(() => '?').join(',')}) ORDER BY id`, schedules.map(s => s.id));
+  const bySchedule = new Map();
+  for (const row of rows) {
+    const scheduleId = Number(row.schedule_id);
+    if (!bySchedule.has(scheduleId)) bySchedule.set(scheduleId, []);
+    bySchedule.get(scheduleId).push(row);
+  }
   for (const s of schedules) {
-    s.officials = rows.filter(row => Number(row.schedule_id) === Number(s.id));
+    s.officials = bySchedule.get(Number(s.id)) || [];
     for (const role of ROLES) {
       const a = s.officials.find(row => row.role === role.code);
       s[`${role.field}_selection`] = a ? `${a.source_type}:${a.referee_id || a.external_referee_id}` : null;
@@ -68,7 +74,7 @@ async function prepare(c, seasonId, existing, data, { full = false } = {}) {
     else if (selected?.source_type === 'system') {
       const [[row]] = await c.execute(`SELECT r.id, rsr.name_snapshot FROM referee r
         JOIN referee_season_registrations rsr ON rsr.referee_id = r.id
-        WHERE r.id = ? AND r.is_active = 1 AND rsr.season_id = ? AND rsr.status = 'approved' FOR SHARE`, [selected.id, seasonId]);
+        WHERE r.id = ? AND r.is_active = 1 AND rsr.season_id = ? AND rsr.status = 'approved' AND NOT EXISTS(SELECT 1 FROM account_identity_links l WHERE l.role='referee' AND l.history_id=r.id) FOR SHARE`, [selected.id, seasonId]);
       if (!row) throw createBusinessError(`${role.label}未通过该赛季审核、已停用或不存在`, { statusCode: 409, code: 'REFEREE_NOT_ELIGIBLE_FOR_SEASON' });
       person = { role: role.code, source_type: 'system', referee_id: row.id, external_referee_id: null, name_snapshot: row.name_snapshot };
     } else if (selected) {
@@ -80,10 +86,13 @@ async function prepare(c, seasonId, existing, data, { full = false } = {}) {
     snapshots[`${role.name}_snapshot`] = person?.name_snapshot || null;
     if (person) next.push(person);
   }
+  const systemIds=[...new Set(next.filter(a=>a.source_type==='system').map(a=>a.referee_id))];
+  const [links]=systemIds.length>1?await c.query("SELECT history_id,primary_id FROM account_identity_links WHERE role='referee' AND history_id IN (?)",[systemIds]):[[]];
+  const principals=new Map(links.map(l=>[l.history_id,l.primary_id]));
   const identities = new Map(), names = new Set();
   let duplicateName = false;
   for (const a of next) {
-    const key = `${a.source_type}:${a.referee_id || a.external_referee_id}`;
+    const key = `${a.source_type}:${principals.get(a.referee_id) || a.referee_id || a.external_referee_id}`;
     if (identities.has(key)) {
       if(a.role==='supervisor'||(a.role==='fourth'&&identities.get(key)==='main'))continue;
       throw createBusinessError('除裁判员兼任第四官员外，场上裁判岗位不能重复指派同一人', { code: 'REFEREE_DUPLICATE_ASSIGNMENT' });
@@ -98,8 +107,8 @@ async function prepare(c, seasonId, existing, data, { full = false } = {}) {
   }
   return { next, fields, snapshots, changed, changedRoles, formatChanged, existing };
 }
-async function persist(c, scheduleId, prepared, viewer) {
-  const handover = await require('../services/assignmentReportHandover').begin(c,scheduleId,prepared,viewer);
+async function persist(c, scheduleId, prepared, viewer, options) {
+  const handover = await require('../services/assignmentReportHandover').begin(c,scheduleId,prepared,viewer,options);
   const values={...prepared.fields,...prepared.snapshots};
   await c.execute('UPDATE match_schedules SET '+Object.keys(values).map(k=>k+'=?').join(',')+' WHERE id=?',[...Object.values(values),scheduleId]);
   if(prepared.formatChanged)await require('../services/matchSignupService').reconcileFormat(c,scheduleId,prepared.existing,prepared.fields);

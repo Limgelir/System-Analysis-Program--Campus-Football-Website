@@ -7,6 +7,7 @@
       </div>
 
       <h2>裁判注册</h2>
+      <RouterLink to="/referee-link-registration">换了学号？关联已有裁判账号</RouterLink>
 
       <div class="alert" :class="[alertType]" v-if="message" style="display: block;">
         {{ message }}
@@ -146,6 +147,7 @@
 </template>
 
 <script>
+import { showActionError } from '../../../shared-ui/errorFeedback.js'
 import CollegeSelect from '../../../shared-ui/CollegeSelect.vue'
 import { refereeAPI } from '../api'
 import { REFEREE_GRADES } from '../constants/refereeOptions'
@@ -191,11 +193,11 @@ export default {
         return
       }
       if (file.size > 10 * 1024 * 1024) {
-        alert('文件大小不能超过 10MB')
+        showActionError('文件大小不能超过 10MB')
         return
       }
       if (!['image/jpeg', 'image/png'].includes(file.type)) {
-        alert('只支持 JPG 和 PNG 格式的图片')
+        showActionError('只支持 JPG 和 PNG 格式的图片')
         return
       }
       this.form.id_photo = file

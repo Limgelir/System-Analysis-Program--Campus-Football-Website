@@ -38,6 +38,7 @@ export const refereeAPI = {
 
 // 赛季 API（阶段 2）
 export const seasonAPI = {
+  markAcceptance(id,value) { return api.put('/season/'+id+'/acceptance',{is_acceptance:value}) },
   getCurrentSeason() {
     return api.get('/season/current')
   },
@@ -55,8 +56,9 @@ export const seasonAPI = {
   }
 }
 
-function postMultipart(url, data, extraHeaders = {}) {
+function postMultipart(url, data, extraHeaders = {}, options = {}) {
   return api.post(url, data, {
+    ...options,
     headers: {
       'Content-Type': 'multipart/form-data',
       ...extraHeaders
@@ -641,6 +643,14 @@ export const teamAPI = {
 
 
 export const reportAPI = {
+  writeMainBundle(id,data,revision,action,admin,onUploadProgress) {
+    const options = data.has('images') ? {timeout:180000,onUploadProgress} : {};
+    return postMultipart('/report/'+(admin?'admin/':'')+'schedule/'+id+'/main-bundle/'+action,data,reportRevisionHeaders(revision).headers,options)
+  },
+  resolveWrite(id,request_id) { return api.post('/report/schedule/'+id+'/resolve-write',{request_id}) },
+  groupOfficials(id,names) { return api.post('/report/schedule/'+id+'/group-officials',{names}) },
+  importGroup(id,data,revision) { return api.post('/report/admin/schedule/'+id+'/group-import',data,reportRevisionHeaders(revision)) },
+  correctGroupOfficials(id,data,revision) { return api.post('/report/schedule/'+id+'/group-reassign',data,reportRevisionHeaders(revision)) },
   saveProxyMainReport(scheduleId,data,revision) { return api.post(`/report/admin/schedule/${scheduleId}/main`,data,reportRevisionHeaders(revision)) },
   submitProxyMainReport(scheduleId,revision) { return api.post(`/report/admin/schedule/${scheduleId}/main/submit`,{},reportRevisionHeaders(revision)) },
   uploadProxyImage(scheduleId,data,revision) { return postMultipart(`/report/admin/schedule/${scheduleId}/fourth-official-image`,data,reportRevisionHeaders(revision).headers) },
@@ -710,12 +720,12 @@ export const seasonRegistrationAPI = {
 }
 
 export const fileAPI = {
-  getHistoryImage(id,entryId,side) { return api.get(`/files/report/${id}/history/${entryId}/${side}/image`,{responseType:'blob'}) },
+  getHistoryImage(id,entryId,side,index=0) { return api.get(`/files/report/${id}/history/${entryId}/${side}/image?index=${index}`,{responseType:'blob'}) },
   getRefereePhoto(refereeId) {
     return api.get(`/files/referee-photo/${refereeId}`, { responseType: 'blob' })
   },
-  getFourthOfficialImage(scheduleId) {
-    return api.get(`/files/report/${scheduleId}/fourth-official-image`, { responseType: 'blob' })
+  getFourthOfficialImage(scheduleId,index=0) {
+    return api.get(`/files/report/${scheduleId}/fourth-official-image?index=${index}`, { responseType: 'blob' })
   }
 }
 
@@ -723,6 +733,8 @@ export const fileAPI = {
 export const adminAPI = {
   exportReferees(params={}) { return api.get('/admin/referee/export',{params,responseType:'blob'}) },
   getWorkbench(params={}) { return api.get('/schedule/workbench',{params}) },
+  getMissingMainReports(params={}) { return api.get('/schedule/missing-main-reports',{params}) },
+  exportMissingMainReports(params={}) { return api.get('/schedule/missing-main-reports/export',{params,responseType:'blob'}) },
   login(data) {
     return api.post('/admin/login', data)
   },
@@ -797,6 +809,10 @@ export const adminAPI = {
 
 // 赛程 API
 export const scheduleAPI = {
+  completionHistory: id => api.get(`/schedule/${id}/completion-history`),
+  changeCompletion: body => api.post('/schedule/completions', body),
+  postponements: id => api.get(`/schedule/${id}/postponements`),
+  postpone: (id, body) => api.post(`/schedule/${id}/postponements`, body),
   generateFourthOfficialSheet(id, template) { return api.get(`/schedule/${id}/fourth-official-sheet`, { params: { template }, responseType: 'blob' }) },
   importTemplate() { return api.get('/schedule/import-template', { responseType: 'blob' }) },
   previewImport(data) { return postMultipart('/schedule/import-preview', data) },
@@ -864,6 +880,7 @@ export const scheduleAPI = {
 export const matchSignupAPI = {
   board(params){return api.get('/match-signups/assignment-board',{params})},
   exportDay(params){return api.get('/match-signups/assignment-board/export',{params,responseType:'blob'})},
+  exportStatistics(params){return api.get('/match-signups/assignment-board/statistics.xlsx',{params,responseType:'blob'})},
   membership(id){return api.get('/match-signups/memberships/'+id)},
   saveMembership(id,data){return api.put('/match-signups/memberships/'+id,data)},
   list(params){return api.get('/match-signups',{params})},

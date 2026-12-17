@@ -1,7 +1,7 @@
 const pool = require('../db');
 const scheduleService = require('./scheduleService');
 const { createBusinessError } = require('../utils/scheduleValidator');
-const { buildFourthOfficialImagePath } = require('../utils/reportUpload');
+const { buildFourthOfficialImagePath, reportImagePaths, writeReportImages } = require('../utils/reportUpload');
 const history = require('../utils/reportHistory');
 const integerFields = ['running_distance_m','max_heart_rate','sprint_count','high_intensity_distance_m','avg_heart_rate','red_card_count','yellow_card_count','penalty_count','offside_flag_count','assist_count'];
 const statFields = ['running_distance_m','max_heart_rate','sprint_count','high_intensity_distance_m','avg_heart_rate','avg_speed_mps','red_card_count','red_card_accuracy','yellow_card_count','yellow_card_accuracy','penalty_count','penalty_accuracy','offside_flag_count','assist_count'];
@@ -25,7 +25,8 @@ module.exports = {
       // 所有报告写入与选派都先锁同一赛程，再锁报告，串行化权限/锁定检查。
       const locked = await scheduleService.getScheduleByIdForWrite(c, scheduleId);
       if (!locked) throw createBusinessError('赛程不存在', { statusCode: 404 });
-      const schedule = await scheduleService.queryScheduleDetail(c, scheduleId);
+      if (locked.postponement_status === 'pending') throw createBusinessError('延期时间待定，暂不能填写比赛报告',{statusCode:409});
+      let schedule = await scheduleService.queryScheduleDetail(c, scheduleId);
       if (!schedule.report?.id) throw createBusinessError('报告不存在', { statusCode: 404 });
       await c.execute('SELECT id FROM match_reports WHERE id = ? FOR UPDATE', [schedule.report.id]);
       const owner = target(schedule, area === 'main' ? 'main' : 'supervisor');
@@ -36,14 +37,26 @@ module.exports = {
       const isSelf = viewer.role === 'referee' && owner?.source_type === 'system' && Number(owner.referee_id) === Number(viewer.id);
       if (adminAction) {
         if (viewer.role !== 'admin') throw createBusinessError('仅管理员可以退回或修订报告',{statusCode:403});
-        if (!owner) throw createBusinessError('请先完成该分区负责人的选派');
+        if (!owner && !options.groupImport) throw createBusinessError('请先完成该分区负责人的选派');
         if (adminAction === 'return' && owner.source_type !== 'system') throw createBusinessError('非系统裁判没有登录账号，不能退回；请使用管理员修订');
       } else if (!isProxy && !isSelf) throw createBusinessError(area === 'main' ? '仅系统裁判员本人或代非系统裁判员的管理员可以操作裁判员区' : '仅系统裁判监督本人或代非系统裁判监督的管理员可以操作裁判监督区', { statusCode: 403, code: 'PERMISSION_DENIED' });
       const status = area === 'main' ? schedule.report.main_report_status : schedule.report.supervisor_review_status;
       if (!adminAction && status === 'submitted') throw createBusinessError('报告已提交，内容已锁定；不能重复提交或修改', { code: area === 'main' ? 'MAIN_REPORT_LOCKED' : 'SUPERVISOR_REPORT_LOCKED' });
       if (adminAction === 'return' && status !== 'submitted') throw createBusinessError('只有已提交的分区可以退回重填');
-      const state = await history.readSectionState(c,schedule.report.id,area,true);
+      let state = await history.readSectionState(c,schedule.report.id,area,true);
       history.checkRevision(viewer.expected_revision,state.revision);
+      if (options.groupImport) {
+        const {scheduleRevision, assignments, supervisorRevision} = options.groupImport;
+        history.checkRevision(scheduleRevision, locked.schedule_revision);
+        if (Object.keys(assignments).length) {
+          const supervisor = await history.readSectionState(c,schedule.report.id,'supervisor',true);
+          history.checkRevision(supervisorRevision,supervisor.revision);
+          if (await require('./groupReportAssignments').apply(c,locked,assignments,viewer)) {
+            schedule = await scheduleService.queryScheduleDetail(c,scheduleId);
+            state = await history.readSectionState(c,schedule.report.id,area,true);
+          }
+        }
+      }
       const before = await history.captureSnapshot(c,schedule.report.id,area);
       await require('./matchRosterService').freeze(c, schedule);
       await work(c, schedule, schedule.report.id);
@@ -59,6 +72,10 @@ module.exports = {
       }
       // 在提交前构造回显：读取失败会整体回滚，避免已存图片被路由误当失败清理。
       response = await this.getReportByScheduleId(scheduleId, viewer, c);
+      const manual = schedule.completion?.score;
+      if (manual && area==='main' && (operation==='submit_main' || operation==='revise')) {
+        response.manual_score_differs = Object.keys(manual).some(field => manual[field] !== after.data[field]);
+      }
       await c.commit();
     } catch (e) { await c.rollback(); throw e; } finally { c.release(); }
     // 旧图片已进入只读历史快照，不能物理删除；失败的新上传由路由清理。
@@ -68,23 +85,39 @@ module.exports = {
     if (!file?.filename) throw createBusinessError('请先选择要上传的第四官员记录单图片');
     const imagePath = buildFourthOfficialImagePath(file.filename);
     return this.withReportWrite(scheduleId, actor(userId, context), 'main', 'upload_image', async (c, schedule, id) => {
-      await c.execute(`UPDATE match_reports SET fourth_official_image_path = ?, main_report_started_at = COALESCE(main_report_started_at, NOW()) WHERE id = ?`, [imagePath,id]);
-      return { removePath: schedule.report.fourth_official_image_path };
+      await writeReportImages(c,id,[imagePath,...reportImagePaths(schedule.report).slice(1)]);
     });
   },
   async removeFourthOfficialImage(scheduleId, userId, context) {
     return this.withReportWrite(scheduleId, actor(userId, context), 'main', 'remove_image', async (c, schedule, id) => {
       if (!schedule.report.fourth_official_image_path) throw createBusinessError('当前没有已上传的第四官员记录单图片');
-      await c.execute(`UPDATE match_reports SET fourth_official_image_path = NULL, main_report_started_at = COALESCE(main_report_started_at,NOW()) WHERE id = ?`, [id]);
-      return { removePath: schedule.report.fourth_official_image_path };
+      await writeReportImages(c,id,reportImagePaths(schedule.report).slice(1));
     });
+  },
+  async writeMainBundle(scheduleId,viewer,action,body,files) {
+    const revise = action==='revise-images';
+    const operation = revise ? (files.length ? 'upload_image' : 'remove_image') : (action==='submit' ? 'submit_main' : 'save_main');
+    return this.withReportWrite(scheduleId,viewer,'main',operation,async(c,schedule,id)=>{
+      if (body.request_id !== undefined) await require('./reportWriteReceipt').record(c,scheduleId,viewer,body.request_id,action);
+      const existing=reportImagePaths(schedule.report);
+      if (!Array.isArray(body.keep) || body.keep.some((n,i)=>!Number.isInteger(n)||n<0||n>=existing.length||(i>0&&n<=body.keep[i-1])))
+        throw createBusinessError('保留的记录单图片有误，请刷新核对');
+      const paths=[...body.keep.map(n=>existing[n]),...files.map(f=>buildFourthOfficialImagePath(f.filename))];
+      if(paths.length>10)throw createBusinessError('每份报告最多保留10张记录单');
+      if (!revise) {
+        if (!body.report || typeof body.report!=='object' || Array.isArray(body.report))throw createBusinessError('缺少报告内容');
+        await this.writeMainContent(c,schedule,id,body.report);
+      }
+      await writeReportImages(c,id,paths);
+      if(action==='submit') await c.execute("UPDATE match_reports SET main_report_status='submitted',main_report_submitted_at=NOW() WHERE id=?",[id]);
+    },revise?{adminAction:'revise',reason:body.reason}:{});
   },
   async updateMainReport(scheduleId, userId, body = {}, context) {
     return this.withReportWrite(scheduleId, actor(userId, context), 'main', 'save_main', (c, schedule, id) => this.writeMainContent(c,schedule,id,body));
   },
-  async writeMainContent(c, schedule, id, body) {
+  async writeMainContent(c, schedule, id, body, allowMissingGoals = false) {
       if (Object.hasOwn(body, 'stats') && !Array.isArray(body.stats)) throw createBusinessError('stats 必须是数组');
-      const state = await this.validateMainReportState(c, schedule, id, body);
+      const state = await this.validateMainReportState(c, schedule, id, body, allowMissingGoals);
       await c.execute(`UPDATE match_reports SET forfeit_side=?, home_score=?, away_score=?, home_penalty_score=?, away_penalty_score=?, main_report_started_at=COALESCE(main_report_started_at,NOW()) WHERE id=?`, [state.forfeit_side,state.home_score,state.away_score,state.home_penalty_score,state.away_penalty_score,id]);
       const seen = new Set();
       for (const stat of body.stats || []) {
@@ -105,7 +138,7 @@ module.exports = {
       }
       if (Array.isArray(body.cards)) {
         await c.execute('DELETE FROM match_cards WHERE report_id=?', [id]);
-        for (const card of state.cards) await c.execute(`INSERT INTO match_cards (report_id,team_id,team_player_id,card_type,minute_base,minute_extra,minute_label,description) VALUES (?,?,?,?,?,?,?,?)`, [id,card.team_id,card.team_player_id,card.card_type,card.minute_base,card.minute_extra,card.minute_label,card.description]);
+        for (const card of state.cards) await c.execute(`INSERT INTO match_cards (report_id,team_id,team_player_id,manager_key,manager_name,card_type,minute_base,minute_extra,minute_label,description) VALUES (?,?,?,?,?,?,?,?,?,?)`, [id,card.team_id,card.team_player_id,card.manager_key,card.manager_name||null,card.card_type,card.minute_base,card.minute_extra,card.minute_label,card.description]);
       }
       if (Array.isArray(body.goals)) {
         await c.execute('DELETE FROM match_goals WHERE report_id=?', [id]);
@@ -184,12 +217,31 @@ module.exports = {
       }
     },{adminAction:'revise',reason:body.reason});
   },
+  async importGroupReport(scheduleId,viewer,body) {
+    const { data, assignments = {}, schedule_revision, supervisor_revision } = body || {};
+    const allowed = ['forfeit_side','home_score','away_score','home_penalty_score','away_penalty_score','cards','goals'];
+    require('./groupReportAssignments').validateAssignments(assignments);
+    if (!data || Array.isArray(data) || typeof data!=='object' || Object.keys(data).some(k=>!allowed.includes(k)) ||
+        schedule_revision == null || viewer.expected_revision == null || supervisor_revision == null ||
+        !Number.isInteger(data.home_score) || !Number.isInteger(data.away_score))
+      throw createBusinessError('请重新核对本场的比分、选派和报告版本');
+    return this.withReportWrite(scheduleId,viewer,'main','revise',
+      async(c,schedule,id)=>{
+        await this.writeMainContent(c,schedule,id,data,true);
+        if (schedule.report.main_report_status==='returned') {
+          await c.execute("UPDATE match_reports SET main_report_status='submitted' WHERE id=?",[id]);
+          await c.execute("UPDATE report_section_states SET return_reason=NULL,returned_at=NULL,returned_by_admin_id=NULL WHERE report_id=? AND section='main'",[id]);
+        }
+      },
+      {adminAction:'revise',reason:'管理员核对并导入裁判群报',groupImport:{scheduleRevision:schedule_revision,supervisorRevision:supervisor_revision,assignments}});
+  },
   async reviseReportImage(scheduleId,viewer,body,file,remove = false) {
     if (Object.keys(body || {}).some(k=>k!=='reason')) throw createBusinessError('图片修订只能提交原因和图片');
     if (!remove && !file?.filename) throw createBusinessError('请先选择图片');
     return this.withReportWrite(scheduleId,viewer,'main',remove?'remove_image':'upload_image',async(c,schedule,id)=>{
       if (remove && !schedule.report.fourth_official_image_path) throw createBusinessError('当前没有第四官员记录单图片');
-      await c.execute('UPDATE match_reports SET fourth_official_image_path=?,main_report_started_at=COALESCE(main_report_started_at,NOW()) WHERE id=?',[remove?null:buildFourthOfficialImagePath(file.filename),id]);
+      const rest=reportImagePaths(schedule.report).slice(1);
+      await writeReportImages(c,id,remove?rest:[buildFourthOfficialImagePath(file.filename),...rest]);
     },{adminAction:'revise',reason:body.reason});
   }
 };

@@ -22,34 +22,35 @@ async function clearMatchSignups(connection, scheduleId) {
 }
 
 function decision(schedule = {}, serverTime = schedule.delete_checked_at) {
-  const reached = kickoffReached(schedule, serverTime);
   const kickoff = kickoffTime(schedule);
-  const code = !schedule.id ? 'SCHEDULE_NOT_FOUND' : !kickoff ? 'SCHEDULE_KICKOFF_UNSET' : reached === null ? 'SCHEDULE_CLOCK_UNAVAILABLE' : reached ? 'SCHEDULE_KICKOFF_REACHED' : null;
-  const messages = {SCHEDULE_NOT_FOUND:'赛程不存在',SCHEDULE_KICKOFF_UNSET:'请先补齐开球时间，再判断是否可以删除',SCHEDULE_CLOCK_UNAVAILABLE:'无法确认服务器时间，请刷新后重试',SCHEDULE_KICKOFF_REACHED:'已到开球时间，不能删除比赛'};
-  return {can_delete:!code,rule:'before-kickoff-only',reason_code:code,reason_message:messages[code]||null,
+  const code = !schedule.id ? 'SCHEDULE_NOT_FOUND' : null;
+  return {can_delete:!code,rule:'admin-any-time',reason_code:code,reason_message:code?'赛程不存在':null,
     kickoff_at:kickoff?kickoff.replace(' ','T')+'+08:00':null,
     checked_at:serverTime?serverTime.replace(' ','T')+'+08:00':null};
 }
 
 async function clearReport(connection, reportId) {
   if (!reportId) return [];
-  const [paths] = await connection.execute(`SELECT fourth_official_image_path AS path FROM match_reports WHERE id=?
-    UNION SELECT JSON_UNQUOTE(JSON_EXTRACT(before_snapshot,'$.data.fourth_official_image_path')) FROM report_section_history WHERE report_id=?
-    UNION SELECT JSON_UNQUOTE(JSON_EXTRACT(after_snapshot,'$.data.fourth_official_image_path')) FROM report_section_history WHERE report_id=?`,[reportId,reportId,reportId]);
+  const [reports] = await connection.execute('SELECT fourth_official_image_path,fourth_official_image_paths FROM match_reports WHERE id=?',[reportId]);
+  const [snapshots] = await connection.execute("SELECT JSON_EXTRACT(before_snapshot,'$.data') AS old_data,JSON_EXTRACT(after_snapshot,'$.data') AS new_data FROM report_section_history WHERE report_id=?",[reportId]);
+  const {reportImagePaths}=require('./reportUpload');
+  const {parseJson}=require('./reportHistory');
+  const paths=reports.flatMap(reportImagePaths);
+  for(const row of snapshots)for(const data of [row.old_data,row.new_data])paths.push(...reportImagePaths(parseJson(data)));
   // Explicit ordering preserves the existing RESTRICT keys for all other workflows.
   for (const table of ['competition_discipline_events','match_publications','report_actor_events','report_section_states','report_section_history','match_referee_stats','match_referee_reviews','match_cards','match_goals']) {
     await connection.execute(`DELETE FROM ${table} WHERE report_id=?`,[reportId]);
   }
   await connection.execute('DELETE FROM match_reports WHERE id=?',[reportId]);
-  return [...new Set(paths.map(row=>row.path).filter(p=>typeof p==='string'&&/^\/uploads\/reports\/[^/\\]+\.(?:png|jpe?g)$/i.test(p)))];
+  return [...new Set(paths.filter(p=>typeof p==='string'&&/^\/uploads\/reports\/[^/\\]+\.(?:png|jpe?g)$/i.test(p)))];
 }
 
 async function clearUnreferencedImages(connection, paths) {
   // Run only after commit: rollback must never remove a report's live attachments.
   for (const file of paths) {
     const [[row]]=await connection.execute(`SELECT
-      (SELECT COUNT(*) FROM match_reports WHERE fourth_official_image_path=?) +
-      (SELECT COUNT(*) FROM report_section_history WHERE JSON_UNQUOTE(JSON_EXTRACT(before_snapshot,'$.data.fourth_official_image_path'))=? OR JSON_UNQUOTE(JSON_EXTRACT(after_snapshot,'$.data.fourth_official_image_path'))=?) AS n`,[file,file,file]);
+      (SELECT COUNT(*) FROM match_reports WHERE fourth_official_image_path=? OR JSON_CONTAINS(fourth_official_image_paths,JSON_QUOTE(?))) +
+      (SELECT COUNT(*) FROM report_section_history WHERE JSON_UNQUOTE(JSON_EXTRACT(before_snapshot,'$.data.fourth_official_image_path'))=? OR JSON_UNQUOTE(JSON_EXTRACT(after_snapshot,'$.data.fourth_official_image_path'))=? OR JSON_CONTAINS(before_snapshot,JSON_QUOTE(?),'$.data.fourth_official_image_paths') OR JSON_CONTAINS(after_snapshot,JSON_QUOTE(?),'$.data.fourth_official_image_paths')) AS n`,Array(6).fill(file));
     if (!Number(row.n)) await require('./reportUpload').removeManagedReportUpload(file);
   }
 }

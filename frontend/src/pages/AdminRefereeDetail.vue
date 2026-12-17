@@ -245,17 +245,17 @@ export default {
       try {
         const refereeId = this.$route.params.refereeId
         const response = await adminAPI.getRefereeDetail(refereeId)
-
+        
         // 简化数据处理逻辑
         let refereeData = response
         if (response && typeof response === 'object' && response.data) {
           refereeData = response.data
         }
-
+        
         this.referee = refereeData
         this.baseCountDraft = Number(this.referee?.officiated_count_base || 0)
         await this.loadPhotoPreview()
-
+        
         if (!this.referee) {
           this.error = '裁判信息不存在'
         }

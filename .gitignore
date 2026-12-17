@@ -38,7 +38,6 @@ build/
 # Locally generated documents and exports
 /output/
 .cache/
-/tmp/
 playwright-report/
 test-results/
 *.tsbuildinfo

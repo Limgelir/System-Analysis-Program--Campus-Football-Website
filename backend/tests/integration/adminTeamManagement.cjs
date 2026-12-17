@@ -91,26 +91,6 @@ module.exports = async ({t,pool,call,players,settings,create,member,submit,revie
     a=await action(id,'return',{replaceable_member_ids:[a.members[1].id]});a=await action(id,'undo-return');assert.equal(a.application.status,'pending');assert.deepEqual(a.correction.replaceable_member_ids,[replacement]);
     await call(`/api/player-admin/team-applications/${id}/undo-return`,{review_token:a.review_token},players[0].token,'POST',a.application.revision,403);
   });
-  await t.test('旧操作补齐：备份恢复快照与新快照一致，首次退回可按确认规则恢复',async()=>{
-    const w=require('../../utils/playerWorkflow'),legacy=require('../../utils/legacyTeamUndoSnapshot');
-    for(const operation of ['returned','revoked']){
-      await settings({});await create('旧记录恢复'+operation,0,[member(1),member(3)]);await submit();
-      if(operation==='revoked')await review();
-      const [latest]=await pool.query('SELECT id FROM team_applications ORDER BY id DESC LIMIT 1');const id=latest[0].id;
-      const [[original]]=await w.sql(pool,'SELECT * FROM team_applications WHERE id=?',[id]);
-      await action(id,operation==='returned'?'return':'revoke');
-      const [[a]]=await w.sql(pool,'SELECT * FROM team_applications WHERE id=?',[id]);const oracle=a.admin_undo;
-      await pool.execute('UPDATE team_applications SET admin_undo=NULL WHERE id=?',[id]);a.admin_undo=null;
-      assert.equal((await adminGet(id)).permissions[operation==='returned'?'can_undo_return':'can_undo_revoke'],false);
-      const [[event]]=await w.sql(pool,'SELECT * FROM team_application_events WHERE application_id=? AND revision=?',[id,a.revision]);
-      const snapshot=legacy.build({current:a,event,original:operation==='revoked'?original:null,teamRevision:oracle.team_revision,firstReturnConfirmed:operation==='returned'});
-      assert.deepEqual(snapshot.before,oracle.before);assert.deepEqual(snapshot.members,oracle.members);
-      assert.throws(()=>legacy.build({current:{...a,revision:a.revision+1},event,original}));
-      await pool.execute('UPDATE team_applications SET admin_undo=? WHERE id=?',[JSON.stringify(snapshot),id]);
-      const restored=await action(id,operation==='returned'?'undo-return':'undo-revoke');assert.equal(restored.application.status,original.status);
-      assert.deepEqual((await w.sql(pool,'SELECT reviewed_at,submitted_at FROM team_applications WHERE id=?',[id]))[0][0],{reviewed_at:original.reviewed_at,submitted_at:original.submitted_at});
-    }
-  });
   await t.test('撤销退回：自动失败恢复原失败依据，球队保存或重提后不允许恢复',async()=>{
     await settings({min_players:3});await create('恢复自动失败验收',0,[member(1),member(3)]);let a=await submit();const original=a.auto_review;a=await review('return');a=await action(a.application.id,'undo-return');assert.equal(a.application.status,'auto_failed');assert.deepEqual(a.auto_review,original);
     a=await action(a.application.id,'return');a=await call(`/api/player/team-applications/${a.application.id}`,appFields(a),players[0].token,'PUT',a.application.revision);

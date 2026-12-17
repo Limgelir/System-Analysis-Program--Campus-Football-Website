@@ -9,6 +9,16 @@ router.get('/',requireReferee,handle(req=>service.list(req.user.id,req.query)));
 router.get('/memberships/:competitionId',requireReferee,handle(req=>require('../services/refereeMembershipService').read(req.user.id,id(req.params.competitionId))));
 router.put('/memberships/:competitionId',requireReferee,handle(req=>require('../services/refereeMembershipService').save(req.user.id,id(req.params.competitionId),req.body)));
 router.get('/assignment-board',requireAdmin,handle(req=>require('../services/assignmentBoardService').list(req.query)));
+router.get('/assignment-board/statistics.xlsx',requireAdmin,async(req,res)=>{
+  try {
+    const data=await require('../services/assignmentStatistics').read(req.query);
+    const buffer=await require('../utils/assignmentStatisticsWorkbook').workbook(data);
+    res.set('Cache-Control','no-store').attachment('referee-statistics.xlsx').send(buffer);
+  } catch(e) {
+    const status=e.statusCode||500;
+    res.status(status).json({success:false,message:publicErrorMessage(e,'导出执法统计失败，请重试',status)});
+  }
+});
 router.get('/assignment-board/export',requireAdmin,async(req,res)=>{
   try {
     const {dayFilters,assignmentDayTable}=require('../utils/assignmentDayExport');

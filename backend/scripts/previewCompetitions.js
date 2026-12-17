@@ -4,6 +4,10 @@ const mysql=require('mysql2/promise'),bcrypt=require('bcryptjs'),XLSX=require('x
 const {loadTestConnectionEnvironment,executeSqlScript}=require('./runApiIntegrationTests');
 const {runPendingMigrations}=require('../utils/migrationRunner');
 const root=path.resolve(__dirname,'../..'),cache=path.join(root,'.cache');
+const postponements=process.argv.includes('--postponements');
+const completion=process.argv.includes('--completion');
+const phaseFour=process.argv.includes('--phase-four');
+const disciplineUpdates=process.argv.includes('--discipline-updates');
 const collegeReviewPreview=process.argv.includes('--college-reviews');
 const collegePreview=collegeReviewPreview||process.argv.includes('--colleges');
 const autoReview=collegePreview||process.argv.includes('--team-auto-review');
@@ -11,7 +15,7 @@ const supervision=process.argv.includes('--supervision');
 const assignmentBoard=process.argv.includes('--assignment-board');
 const futsal=process.argv.includes('--futsal');
 const deletion=process.argv.includes('--schedule-deletion');
-const visibility=process.argv.includes('--visibility'),backfill=process.argv.includes('--backfill'),imports=process.argv.includes('--imports')||backfill,adminPort=futsal?5224:assignmentBoard?5222:collegeReviewPreview?5220:collegePreview?5218:autoReview?5214:deletion?5212:supervision?5210:backfill?5208:imports?5206:visibility?5204:5202,playerPort=futsal?5225:assignmentBoard?5223:collegeReviewPreview?5221:collegePreview?5219:autoReview?5215:deletion?5213:supervision?5211:backfill?5209:imports?5207:visibility?5205:5203;
+const visibility=process.argv.includes('--visibility'),backfill=process.argv.includes('--backfill'),imports=process.argv.includes('--imports')||backfill,adminPort=phaseFour?5246:completion?5244:postponements?5240:disciplineUpdates?5234:futsal?5224:assignmentBoard?5222:collegeReviewPreview?5220:collegePreview?5218:autoReview?5214:deletion?5212:supervision?5210:backfill?5208:imports?5206:visibility?5204:5202,playerPort=phaseFour?5247:completion?5245:postponements?5241:disciplineUpdates?5235:futsal?5225:assignmentBoard?5223:collegeReviewPreview?5221:collegePreview?5219:autoReview?5215:deletion?5213:supervision?5211:backfill?5209:imports?5207:visibility?5205:5203;
 const day=n=>new Date(Date.now()+8*3600000+n*86400000).toISOString().slice(0,10);
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZz0AAAAASUVORK5CYII=','base64');
 async function main(){
@@ -57,7 +61,7 @@ async function main(){
       if(!res.ok)throw Error(`${method} ${url}: ${data.message||res.status}`);return data.data;
     }
     adminToken=(await api('/admin/login',{username:'competition-admin',password})).token;
-    const season=await api('/season',{season_code:'LOCAL-COMPETITIONS',season_name:autoReview?'球队自动审核本地验收':deletion?'开球前删除本地验收':supervision?'裁判监督功能本地验收':backfill?'历史比赛名单补录验收':imports?'特殊导入本地验收':visibility?'赛事选项本地验收':'赛事与停赛本地验收',start_date:day(-60),end_date:day(180),is_active:true});
+    const season=await api('/season',{season_code:'LOCAL-COMPETITIONS',season_name:phaseFour?'阶段四样例秋季':completion?'阶段三完赛与缺报本地验收':postponements?'阶段二延期与补赛本地验收':autoReview?'球队自动审核本地验收':deletion?'任意状态删除本地验收':supervision?'裁判监督功能本地验收':backfill?'历史比赛名单补录验收':imports?'特殊导入本地验收':visibility?'赛事选项本地验收':'赛事与停赛本地验收',start_date:day(phaseFour?-180:-60),end_date:day(phaseFour?-1:180),is_active:true});
     let emptySeason;
     if(visibility){
       emptySeason=await api('/season',{season_code:'LEGACY-EMPTY',season_name:'旧版空赛事验收',start_date:day(-60),end_date:day(180),is_active:false});
@@ -82,6 +86,14 @@ async function main(){
       const registration=await api('/season-registration/current/submit',{name:i===1?'验收裁判员':'验收裁判监督',college:'土木工程学院',height_cm:175,weight_kg:65,grade:'一级',match_types:['足协杯']},'POST',ref.token);
       await api('/season-registration/admin/'+registration.id+'/approve',{reason:'本地验收样例'});
     }
+    if(completion){
+      await require('./seedMatchCompletionPreview')({api,refs,season,comp,password,day,cache,base,playerPort,connection:c});
+      return;
+    }
+    if(postponements){
+      await require('./seedPostponementPreview')({api,refs,season,comp,password,day,cache,base,playerPort,connection:c});
+      return;
+    }
     const players=[];
     for(const [i,name] of ['主队七号','主队九号','客队八号','客队十号'].entries()){
       const student_id='LOCAL-PLAYER-'+(i+1);await api('/player/register',{student_id,name,college:'土木工程学院',password,gender:'male',password_confirm:password});
@@ -94,13 +106,16 @@ async function main(){
     for(let i=0;i<2;i++){
       const members=players.slice(i*2,i*2+2),book=XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['学号','姓名','号码','场上队长','守门员','外援','运训','备注'],...members.map((p,n)=>[p.student_id,p.name,String([7,9,8,10][i*2+n]),n?'否':'是',n?'否':'是','否','否','虚构数据'])]),'名单');
-      const body=new FormData();for(const [k,v] of Object.entries({season_id:season.id,team_name:i?'验收客队':'验收主队',league_type:comp.league_type,manager_student_id:members[0].student_id,manager_name:members[0].name,shirt_color:i?'白':'蓝',shorts_color:i?'白':'蓝',socks_color:i?'白':'蓝'}))body.append(k,String(v));
+      const body=new FormData();for(const [k,v] of Object.entries({season_id:season.id,team_name:i?'验收客队':'验收主队',league_type:comp.league_type,manager_student_id:disciplineUpdates&&!i?'LOCAL-MANAGER':members[0].student_id,manager_name:disciplineUpdates&&!i?'主队领队':members[0].name,shirt_color:i?'白':'蓝',shorts_color:i?'白':'蓝',socks_color:i?'白':'蓝'}))body.append(k,String(v));
       body.append('roster_file',new Blob([XLSX.write(book,{type:'buffer',bookType:'xlsx'})]),'roster.xlsx');
       const preview=await api('/team/import-preview',body);if(!preview.can_confirm)throw Error('验收名单预览未通过');
       const result=await api('/team/import-confirm',{preview:preview.preview,preview_token:preview.preview_token});teams.push(result.team_id);
     }
     // Synthetic earlier roster dates make the preloaded past reports historically consistent.
     await c.execute('UPDATE team_roster_batches SET effective_from=? WHERE team_id IN (?,?)',[day(-10),...teams]);
+    if(phaseFour){
+      await require('./seedPhaseFourPreview')({api,refs,season,comp,teams,players,password,day,base,playerPort,cache,connection:c});return;
+    }
     if(futsal){
       await require('./seedFutsalPreview')({api,refs,season,comp,teams,password,cache,base,playerPort,connection:c});
       await new Promise(resolve=>{process.once('SIGINT',resolve);process.once('SIGTERM',resolve);});return;
@@ -128,8 +143,9 @@ async function main(){
     }
     for(const [i,order] of ['S1','S2','T1','T2'].entries())await create(order,day(0),'00:0'+i);
     await create('J1',day(2),'17:35');
+    if(disciplineUpdates)await api('/report/admin/schedule/'+matches[0].id+'/sections/main/return',{reason:'请补充四官单的正反面照片并重新提交。'});
     const credentials={warning:'仅限本次随机测试库；账号和材料均为虚构。关闭脚本即清理本次数据，重新运行会生成新密码。',admin:{username:'competition-admin',password,url:base+'/admin-login'},referees:refs.map((r,i)=>({student_id:'LOCAL-REF-'+(i+1),name:i?'验收裁判监督':'验收裁判员',password,url:base+'/referee-login'})),players:players.map(p=>({student_id:p.student_id,name:p.name,password,url:`http://127.0.0.1:${playerPort}/login`})),competition:{id:comp.id,name:comp.league_type},season,empty_season:emptySeason,matches,teams,admin_url:base,player_url:`http://127.0.0.1:${playerPort}`};
-    const file=path.join(cache,visibility?'competition-visibility-preview.seed':'competition-preview.seed');fs.writeFileSync(file,JSON.stringify(credentials,null,2),{mode:0o600});
+    const file=path.join(cache,disciplineUpdates?'discipline-updates-preview.seed':visibility?'competition-visibility-preview.seed':'competition-preview.seed');fs.writeFileSync(file,JSON.stringify(credentials,null,2),{mode:0o600});
     console.log(`验收环境已就绪：管理/裁判 ${base}，球员 http://127.0.0.1:${playerPort}；凭据保存在 ${file}。按 Ctrl+C 结束并清理本次随机数据库。`);
     await new Promise(resolve=>{process.once('SIGINT',resolve);process.once('SIGTERM',resolve);});
   }finally{await close();}

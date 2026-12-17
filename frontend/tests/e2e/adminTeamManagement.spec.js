@@ -22,7 +22,7 @@ for(const mobile of [false,true])test(`管理员球队编辑及误操作恢复�
   await expect(editor).toContainText('账号已停用')
   await editor.getByLabel('候补丁号码',{exact:true}).fill('11')
   await editor.getByRole('button',{name:'保存球队修改（立即生效）'}).click()
-  await expect(editor.getByRole('alert')).toContainText('同队号码不能重复')
+  await page.getByRole('alertdialog').filter({hasText:'同队号码不能重复'}).getByRole('button',{name:'知道了'}).click()
   await editor.getByLabel('候补丁号码',{exact:true}).fill('22');await editor.getByRole('button',{name:'保存球队修改（立即生效）'}).click()
   await expect(editor.getByRole('status')).toContainText('立即生效')
   await expect(page.locator('.team-detail-name')).toHaveText('本地验收改名成功')

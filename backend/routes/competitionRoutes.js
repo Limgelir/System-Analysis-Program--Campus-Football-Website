@@ -5,6 +5,21 @@ const {safeLog}=require('../utils/safeLog');
 const service=require('../services/disciplineService');
 const router=express.Router();
 function handle(work){return async(req,res)=>{try{res.json({success:true,data:await work(req)});}catch(e){if(!e.statusCode)safeLog('competition_failed',e);res.status(e.statusCode||500).json({success:false,message:e.statusCode?e.message:'赛事操作失败，请稍后重试'});}};}
+const editions=require('../services/editionService');
+const rankings=require('../services/editionRankingService');
+const knockout=require('../services/knockoutScheduleService');
+router.post('/editions/:id/knockout/preview',requireAdmin,handle(req=>knockout.preview(req.params.id,req.body,req.user)));
+router.post('/editions/:id/knockout/generate',requireAdmin,handle(req=>knockout.generate(req.params.id,req.body,req.user)));
+router.get('/editions/:id/rankings',requireAdmin,handle(req=>rankings.read(req.params.id,true)));
+router.get('/editions/:id/rankings/:matchId/scorer-sources',requireAdmin,handle(req=>rankings.scorerSources(req.params.id,req.params.matchId)));
+router.post('/editions/:id/rankings/preview',requireAdmin,handle(req=>rankings.reviewSelection(req.params.id,req.body,req.user)));
+router.put('/editions/:id/rankings',requireAdmin,handle(req=>rankings.reviewSelection(req.params.id,req.body,req.user,true)));
+router.put('/editions/:id/rankings/ruling',requireAdmin,handle(req=>rankings.changeRuling(req.params.id,req.body,req.user)));
+router.put('/:id/status',requireAdmin,handle(req=>editions.markStatus(req.params.id,req.body)));
+router.get('/editions',requireAdmin,handle(()=>editions.options()));
+router.post('/editions',requireAdmin,handle(req=>editions.create(req.body)));
+router.get('/editions/:editionId',requireAdmin,handle(req=>editions.detail(req.params.editionId)));
+router.post('/editions/:editionId/:action',requireAdmin,handle(req=>editions.change(req.params.editionId,req.params.action,req.body,req.user)));
 router.get('/',requireAuth,handle(req=>require('../services/competitionService').list(req.query.season_id)));
 router.get('/matches/:id/discipline',requireAuth,handle(async req=>{
   const match=await require('../services/scheduleService').getScheduleById(req.params.id);
@@ -14,4 +29,12 @@ router.get('/matches/:id/discipline',requireAuth,handle(async req=>{
 }));
 router.get('/:id/discipline',requireAdmin,handle(req=>service.summary(req.params.id)));
 for(const operation of ['reset','adjust'])router.post('/:id/discipline/'+operation,requireAdmin,handle(req=>service.mutate(req.params.id,req.user,revision(req.get('If-Match')),req.body,operation)));
+router.post('/:id/discipline/edit',requireAdmin,handle(req=>service.edit(req.params.id,req.user,revision(req.get('If-Match')),[req.body])));
+const multer=require('multer');
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:2*1024*1024,files:1,fields:0}}).single('file');
+router.post('/:id/discipline/import',requireAdmin,handle(async(req)=>{
+  await new Promise((resolve,reject)=>upload(req,req.res,e=>e?reject(require('../utils/playerRules').businessError('请选择一个不超过2 MB的 Excel 文件')):resolve()));
+  if(!req.file)throw require('../utils/playerRules').businessError('请选择 Excel 文件');
+  return service.edit(req.params.id,req.user,revision(req.get('If-Match')),require('../utils/disciplineImport').parseDiscipline(req.file.buffer));
+}));
 module.exports=router;

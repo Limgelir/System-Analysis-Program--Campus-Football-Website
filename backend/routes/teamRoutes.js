@@ -3,6 +3,7 @@ const multer = require('multer');
 const router = express.Router();
 
 const teamService = require('../services/teamService');
+const { refereeTeam, refereeRoster } = require('../utils/rosterVisibility');
 const seasonService = require('../services/seasonService');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { publicErrorMessage } = require('../utils/publicError');
@@ -173,7 +174,7 @@ router.get('/:id', requireAuth, async (req, res) => {
     res.json({
       code: 200,
       message: '获取队伍信息成功',
-      data: team
+      data: req.user.role === 'admin' ? team : refereeTeam(team)
     });
   } catch (error) {
     res.status(404).json({
@@ -190,7 +191,7 @@ router.get('/:id/current-roster', requireAuth, async (req, res) => {
     res.json({
       code: 200,
       message: '获取当前名单成功',
-      data: result
+      data: req.user.role === 'admin' ? result : refereeRoster(result)
     });
   } catch (error) {
     res.status(404).json({
@@ -207,7 +208,7 @@ router.get('/:id/roster-batches', requireAuth, async (req, res) => {
     res.json({
       code: 200,
       message: '获取历史名单批次成功',
-      data: result
+      data: req.user.role === 'admin' ? result : refereeRoster(result)
     });
   } catch (error) {
     res.status(404).json({
@@ -224,7 +225,7 @@ router.get('/:id/roster-batches/:batchId', requireAuth, async (req, res) => {
     res.json({
       code: 200,
       message: '获取名单批次球员成功',
-      data: result
+      data: req.user.role === 'admin' ? result : refereeRoster(result)
     });
   } catch (error) {
     res.status(404).json({

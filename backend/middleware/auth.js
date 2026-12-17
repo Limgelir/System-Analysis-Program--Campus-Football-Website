@@ -74,6 +74,26 @@ async function authenticate(req, res, next) {
       }
       req.user.playerMustChangePassword = Boolean(state.must_change_password);
     }
+    if(decoded.primaryId){
+      const ids=require('../services/accountIdentityService');
+      if(!['referee','player'].includes(decoded.role)||!Number.isSafeInteger(decoded.primaryVersion)||!Number.isSafeInteger(decoded.primaryId))return res.status(401).json({success:false,message:'关联登录已失效'});
+      const c=require('../db');
+      const [[origin]]=await c.execute('SELECT is_active,must_change_password,token_version FROM '+ids.table(decoded.role)+' WHERE id=?',[decoded.primaryId]);
+      if(!origin?.is_active||origin.must_change_password||origin.token_version!==decoded.primaryVersion||await ids.root(c,decoded.role,decoded.id)!==decoded.primaryId)
+        return res.status(401).json({success:false,message:'主账号状态已变化，请重新登录'});
+      const path=req.originalUrl.split('?')[0];
+      const withdrawSignup=req.method==='PUT' && /^\/api\/match-signups\/\d+$/.test(path) && req.body?.action==='withdraw';
+      const existingDuty=[
+        /^\/api\/account-lifecycle\/switch$/,
+        /^\/api\/report\/schedule\/\d+\//,
+        /^\/api\/schedule\/completions(?:\/|$)/,
+        /^\/api\/player\/team-applications\/\d+(?:$|\/(?:submit|submit-manual|withdraw)$)/,
+        /^\/api\/player\/teams\/\d+\/(?:roster-changes|role-changes)$/,
+        /^\/api\/player\/(?:role-changes\/\d+\/withdraw|notifications\/\d+\/read|logout)$/
+      ].some(pattern=>pattern.test(path));
+      if(!['GET','HEAD'].includes(req.method) && !withdrawSignup && !existingDuty)
+        return res.status(403).json({success:false,message:'请切换回主身份办理新业务，历史身份用于查阅和处理原待办'});
+    }
     req.authenticatedActor = { id: decoded.id, role: decoded.role };
     next();
   } catch (error) {

@@ -14,3 +14,33 @@
 .ui-app .header-bar{width:100%;justify-content:space-between}.ui-app .referee-header-left{justify-content:flex-start;flex:1}.ui-app .welcome-section{text-align:left}.ui-app .action-section{display:flex;justify-content:flex-start;gap:12px;padding:0;margin:24px 0;background:transparent;border:0;box-shadow:none}.ui-app .signup-page p{margin:6px 0 12px}.ui-app .signup-page .toolbar{margin:16px 0}.ui-app #page-content :is(h1,h2,.header-bar .title)[tabindex="-1"]:focus{outline:none}.ui-app :is(.team-table-wrap,.external-main,.admin-team-page){max-width:100%}.ui-app .team-table-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px}.ui-app .external-main{padding:24px 28px;width:100%;margin:auto}.ui-app .admin-team-page{padding:28px}.ui-app .summary-card.primary-card{background:var(--brand);color:white}.ui-app .summary-card.primary-card :is(.summary-label,.summary-value,.summary-hint){color:white}.ui-app :is(.external-overlay,.modal-mask){padding:16px}.ui-app .external-dialog{max-height:calc(100dvh - 32px);overflow:auto;border-radius:14px}.ui-app :is(.team-pagination,.admin-team-actions,.team-actions){gap:12px;flex-wrap:wrap}
 @media(max-width:900px){.ui-app :is(.external-main,.admin-team-page){padding:20px 16px}.ui-app .header-bar .referee-header-left{flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.ui-error-feedback {
+  box-sizing: border-box;
+  width: min(26rem, calc(100vw - 2rem));
+  max-height: 75vh;
+  overflow: auto;
+  margin: auto;
+  padding: 1.4rem;
+  color: #321719;
+  background: #fff;
+  border: 1px solid #e0bec0;
+  border-radius: 14px;
+  box-shadow: 0 12px 50px #25161936;
+}
+.ui-error-feedback::backdrop { background: rgb(23 30 38 / 38%); }
+.ui-app [data-popup-message]:is([role="alert"], .error, .form-error, .error-message, .error-state, .password-error):not(:has(button,a,input,select,textarea,ul,ol)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ui-error-feedback h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
+.ui-error-feedback ul { padding-inline-start: 1.25rem; white-space: pre-line; overflow-wrap: anywhere; }
+.ui-error-feedback li + li { margin-top: .4rem; }
+.ui-error-actions { display: inline-flex; gap: .5rem; }
+.ui-error-actions:not(:empty) { margin-inline-end: .5rem; }
+.ui-error-feedback button { padding: .55rem 1rem; border: 0; border-radius: 6px; background: #75242d; color: white; cursor: pointer; }

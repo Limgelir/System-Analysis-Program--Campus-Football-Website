@@ -45,7 +45,7 @@
             <h2 class="card-title">新增赛季</h2>
           </div>
 
-          <form v-draft="{ value: form }" @submit.prevent="handleCreateSeason">
+          <form v-draft="{ value: form }" @submit.prevent="askReviewPolicy">
             <div class="form-grid">
               <div class="form-group">
                 <label>赛季编码 *</label>
@@ -135,6 +135,7 @@
                 <tr v-for="season in seasons" :key="season.id">
                   <td>
                     <div class="season-name">{{ season.season_name }}</div>
+                    <small>{{season.is_acceptance?'验收赛季':'正式赛季'}} · 学籍 · {{ season.player_review_policy==='inherit'?'沿用历史审核':'本季重新审核' }}</small>
                   </td>
                   <td>{{ season.season_code }}</td>
                   <td>{{ formatDate(season.start_date) }} ～ {{ formatDate(season.end_date) }}</td>
@@ -145,6 +146,7 @@
                   </td>
                   <td>
                     <div class="action-group">
+                      <button class="small" type="button" @click="markAcceptance(season)">{{season.is_acceptance?'标为正式':'标为验收'}}</button>
                       <button
                         v-if="!season.is_active"
                         class="small"
@@ -169,6 +171,24 @@
           </div>
         </div>
       </div>
+      <dialog ref="policyDialog" class="policy-dialog" aria-labelledby="policy-title" @cancel="onPolicyCancel">
+        <form @submit.prevent="handleCreateSeason">
+          <h2 id="policy-title">确认创建{{ form.season_name }}</h2>
+          <fieldset :disabled="submitting"><legend>本赛季是否要求老球员重新审核学籍？</legend>
+            <label><input type="radio" v-model="policy" value="review" required> 重新提交材料审核</label>
+            <label><input type="radio" v-model="policy" value="inherit" required> 沿用有效的历史审核</label>
+          </fieldset>
+          <fieldset v-if="policy==='inherit'" :disabled="submitting"><legend>允许沿用的来源赛季</legend>
+            <label v-for="s in sourceOptions" :key="s.id"><input type="checkbox" v-model="sourceIds" :value="s.id"> {{s.season_name}}</label>
+            <p v-if="!sourceOptions.length">尚无早于本季的历史赛季。</p>
+          </fieldset>
+          <label><input type="checkbox" v-model="isAcceptance" :disabled="submitting"> 这是验收赛季</label>
+          <p>首次参赛或从未通过学籍审核的球员仍需提交材料。</p>
+          <p v-if="policyError" role="alert">{{policyError}}</p>
+          <div class="form-actions"><button type="button" class="secondary" :disabled="submitting" @click="$refs.policyDialog.close()">取消</button>
+            <button :disabled="submitting || !policy || (policy==='inherit' && !sourceIds.length)">{{submitting?'创建中…':'确认创建'}}</button></div>
+        </form>
+      </dialog>
       <PlayerSeasonSettings :seasons="seasons" :current-season-id="currentSeason?.id || null" />
     </div>
   </div>
@@ -193,6 +213,7 @@ export default {
     return {
       loading: false,
       submitting: false,
+      policy: '', policyError: '', sourceIds: [], isAcceptance:false,
       actionLoadingId: null,
       seasons: [],
       currentSeason: null,
@@ -209,6 +230,9 @@ export default {
   },
   mounted() {
     this.loadData()
+  },
+  computed: {
+    sourceOptions() { return this.seasons.filter(s=>!s.is_acceptance && this.formatDate(s.start_date)<this.form.start_date) }
   },
   methods: {
     goDashboard() {
@@ -293,11 +317,21 @@ export default {
       }
       return true
     },
+    askReviewPolicy() {
+      this.clearMessages()
+      if (this.submitting || this.loading || !this.validateForm()) return
+      this.policy=''
+      this.policyError=''
+      this.isAcceptance=false
+      this.sourceIds=[]
+      this.$refs.policyDialog.showModal()
+    },
+    onPolicyCancel(event) { if (this.submitting) event.preventDefault() },
     async handleCreateSeason() {
       if (this.submitting || this.loading) return
 
       this.clearMessages()
-      if (!this.validateForm()) return
+      if (!this.policy || !this.validateForm()) return
 
       this.submitting = true
       try {
@@ -306,17 +340,25 @@ export default {
           season_name: this.form.season_name,
           start_date: this.form.start_date,
           end_date: this.form.end_date,
+          is_acceptance: this.isAcceptance,
+          player_review_policy: this.policy,
+          review_source_seasons: this.policy==='inherit'?this.sourceIds:[],
           is_active: this.form.is_active
         })
 
-        this.success = response?.message || '赛季创建成功'
+        this.$refs.policyDialog.close()
         this.resetForm()
         await this.loadData()
+        this.success = response?.message || '赛季创建成功'
       } catch (error) {
-        this.error = extractMessage(error, '创建赛季失败')
+        this.policyError = extractMessage(error, '创建赛季失败')
       } finally {
         this.submitting = false
       }
+    },
+    async markAcceptance(season) {
+      if(!window.confirm('将'+season.season_name+'标为'+(season.is_acceptance?'正式':'验收')+'赛季？此选择用于以后沿用审核时识别来源。'))return
+      try{await seasonAPI.markAcceptance(season.id,!season.is_acceptance);await this.loadData()}catch(e){this.error=extractMessage(e,'修改失败')}
     },
     async handleActivate(season) {
       if (!season?.id || this.actionLoadingId) return
@@ -357,6 +399,8 @@ export default {
 
 <style scoped>
 @layer legacy {
+.policy-dialog{width:min(30rem,90vw);max-height:85vh;box-sizing:border-box;overflow:auto;border:1px solid #cbd5e1;border-radius:12px;padding:1.5rem}
+.policy-dialog::backdrop{background:#182b4166}.policy-dialog h2{margin-top:0}.policy-dialog label{display:block;margin:.7rem 0}.policy-dialog fieldset{border:0;padding:0}.policy-dialog legend{font-weight:600}
 
 .season-page {
   width: 100%;

@@ -1,4 +1,5 @@
 const pool = require('../db');
+const academic = require('./academicInheritance');
 
 function isValidDateString(value) {
   if (typeof value !== 'string') {
@@ -43,7 +44,7 @@ class SeasonService {
             season_name,
             start_date,
             end_date,
-            is_active,
+            is_active, player_review_policy, is_acceptance,
             created_at,
             updated_at
           FROM seasons
@@ -68,7 +69,7 @@ class SeasonService {
             season_name,
             start_date,
             end_date,
-            is_active,
+            is_active, player_review_policy, is_acceptance,
             created_at,
             updated_at
           FROM seasons
@@ -83,8 +84,12 @@ class SeasonService {
     }
   }
 
-  async createSeason(payload) {
+  async createSeason(payload, adminId) {
     const data = normalizeSeasonPayload(payload);
+    if (payload.is_acceptance!==undefined && typeof payload.is_acceptance!=='boolean') throw new Error('无效的赛季类型');
+    const policy = payload.player_review_policy === undefined ? 'review' : payload.player_review_policy;
+    if (!['review','inherit'].includes(policy)) throw new Error('请选择本赛季学籍审核方式');
+    if (policy==='review' && payload.review_source_seasons?.length) throw new Error('重新审核时无需来源赛季');
 
     if (!data.season_code || !data.season_name || !data.start_date || !data.end_date) {
       throw new Error('赛季编码、赛季名称、开始日期、结束日期均为必填项');
@@ -132,33 +137,24 @@ class SeasonService {
             season_name,
             start_date,
             end_date,
-            is_active
-          ) VALUES (?, ?, ?, ?, ?)
+            is_active, player_review_policy, is_acceptance
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
         `,
         [
           data.season_code,
           data.season_name,
           data.start_date,
           data.end_date,
-          data.is_active ? 1 : 0
+          data.is_active ? 1 : 0, policy, Number(payload.is_acceptance===true)
         ]
       );
 
+      if (policy==='inherit') {
+        await academic.saveSources(connection,{id:result.insertId,start_date:data.start_date},payload.review_source_seasons);
+        if (data.is_active) await academic.grant(connection,result.insertId,adminId);
+      }
       const [rows] = await connection.execute(
-        `
-          SELECT
-            id,
-            season_code,
-            season_name,
-            start_date,
-            end_date,
-            is_active,
-            created_at,
-            updated_at
-          FROM seasons
-          WHERE id = ?
-          LIMIT 1
-        `,
+        `SELECT id,season_code,season_name,start_date,end_date,is_active,player_review_policy,is_acceptance,created_at,updated_at FROM seasons WHERE id=?`,
         [result.insertId]
       );
 
@@ -177,7 +173,7 @@ class SeasonService {
     }
   }
 
-  async activateSeason(seasonId) {
+  async activateSeason(seasonId, adminId) {
     const id = Number(seasonId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new Error('无效的赛季ID');
@@ -189,7 +185,7 @@ class SeasonService {
 
       const [existingRows] = await connection.execute(
         `
-          SELECT id, season_code, season_name, is_active
+          SELECT id, season_code, season_name, is_active, player_review_policy
           FROM seasons
           WHERE id = ?
           LIMIT 1
@@ -203,6 +199,7 @@ class SeasonService {
 
       await connection.execute(`UPDATE seasons SET is_active = 0 WHERE is_active = 1`);
       await connection.execute(`UPDATE seasons SET is_active = 1 WHERE id = ?`, [id]);
+      if (existingRows[0].player_review_policy==='inherit') await academic.grant(connection,id,adminId);
 
       const [rows] = await connection.execute(
         `
@@ -212,7 +209,7 @@ class SeasonService {
             season_name,
             start_date,
             end_date,
-            is_active,
+            is_active, player_review_policy, is_acceptance,
             created_at,
             updated_at
           FROM seasons
@@ -232,6 +229,13 @@ class SeasonService {
     }
   }
 
+  async markAcceptance(id, value) {
+    if (typeof value!=='boolean') throw new Error('请选择正式或验收赛季');
+    const [r]=await pool.execute('UPDATE seasons SET is_acceptance=? WHERE id=?',[Number(value),id]);
+    if (!r.affectedRows) throw new Error('赛季不存在');
+    return {is_acceptance:value};
+  }
+
   async deactivateSeason(seasonId) {
     const id = Number(seasonId);
     if (!Number.isInteger(id) || id <= 0) {
@@ -248,7 +252,7 @@ class SeasonService {
             season_name,
             start_date,
             end_date,
-            is_active,
+            is_active, player_review_policy, is_acceptance,
             created_at,
             updated_at
           FROM seasons

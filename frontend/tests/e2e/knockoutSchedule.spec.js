@@ -1,0 +1,87 @@
+import {test,expect} from '@playwright/test'
+import {createRequire} from 'node:module'
+const require=createRequire(import.meta.url)
+const mysql=require('../../../backend/node_modules/mysql2/promise')
+const {seed,manual}=require('../../../backend/tests/fixtures/knockoutCup.cjs')
+
+test('四平杯手排关联、正常与点球晋级、重复提交和改判复核',async({page,request})=>{
+  const {DB_HOST:host,DB_PORT:port,DB_USER:user,DB_PASSWORD:password,DB_NAME:database}=process.env
+  if(!database?.endsWith('_test')||!['localhost','127.0.0.1','::1'].includes(host))throw Error('仅允许本机隔离库')
+  const db=await mysql.createConnection({host,port:Number(port),user,password,database})
+  const [[previous]]=await db.execute('SELECT id FROM seasons WHERE is_active=1')
+  try{
+    if(previous)await db.execute('UPDATE seasons SET is_active=0 WHERE id=?',[previous.id])
+    const {eid,term,ids,admin}=await seed(db),base='/api/competitions/editions/'+eid+'/knockout/'
+    const format=async()=>(await (await request.get('/api/public/competitions/'+term+'/format')).json()).data
+    expect((await request.post(base+'preview',{data:{}})).status()).toBe(401)
+    await page.goto('/admin-login')
+    await page.getByPlaceholder('请输入用户名').fill('e2e-admin')
+    await page.getByPlaceholder('请输入密码',{exact:true}).fill(process.env.E2E_PASSWORD)
+    await page.getByRole('button',{name:'登录',exact:true}).click()
+    await expect(page).toHaveURL(/admin-dashboard$/)
+    const headers={Authorization:'Bearer '+await page.evaluate(()=>localStorage.getItem('adminToken'))}
+    const post=(action,data)=>request.post(base+action,{headers,data:{competition_id:term,...data}})
+    const preview=async(stage_key)=>(await (await post('preview',{stage_key})).json()).data
+    await page.goto('/admin-editions');await page.getByLabel('选择赛事').selectOption(String(term))
+    await page.getByRole('button',{name:'淘汰赛排程'}).click()
+    const round=page.getByRole('combobox',{name:'轮次',exact:true})
+    await round.selectOption('final')
+    await expect(page.getByText('S1 胜者 vs S2 胜者')).toBeVisible()
+    await expect(page.getByRole('checkbox',{name:'生成此场'})).toHaveCount(0)
+    await round.selectOption('quarter')
+    await page.getByRole('checkbox',{name:'关联原场次 #'+ids[51]}).check()
+    page.on('dialog',d=>d.accept())
+    await page.getByRole('button',{name:'确认生成或关联 1 场'}).click()
+    await expect(page.getByRole('status').filter({hasText:'新增 0 场，关联 1 场'})).toBeVisible()
+    expect((await format()).matches.find(m=>m.id===ids[51])).toMatchObject({home:'李子园新月',away:'小济子',field_order:'SZ51'})
+    expect((await preview('last16')).rows.every(r=>r.state==='existing')).toBe(true)
+    expect((await preview('quarter')).rows.every(r=>r.state==='existing')).toBe(true)
+    await manual(db,ids[55],admin,[1,0]);await manual(db,ids[56],admin,[1,1,3,4])
+    const stale=await preview('final')
+    await manual(db,ids[55],admin,[0,1])
+    expect((await post('generate',{stage_key:'final',token:stale.token,items:[{key:'F1/1',field_order:'SZ58',match_date:'2026-12-19'}]})).status()).toBe(409)
+    expect((await format()).matches.some(r=>r.field_order==='SZ58')).toBe(false)
+    await manual(db,ids[55],admin,[1,0])
+    await round.selectOption('final')
+    await expect(page.getByText('李子园新月 vs 折耳根')).toBeVisible()
+    await page.getByRole('checkbox',{name:'生成此场'}).check()
+    const confirm=page.getByRole('button',{name:'确认生成或关联 1 场'})
+    await expect(confirm).toBeDisabled()
+    await page.getByLabel('比赛日期').fill('2026-12-19')
+    await page.getByLabel('场序',{exact:true}).fill('SZ57')
+    await confirm.click();await expect(page.getByRole('dialog')).toContainText('预留给其他对阵')
+    await page.getByRole('button',{name:'知道了'}).click()
+    await page.getByLabel('场序',{exact:true}).fill('SZ58')
+    await confirm.click()
+    await expect(page.getByRole('status').filter({hasText:'新增 1 场，关联 0 场'})).toBeVisible()
+    const snap=await format()
+    expect(snap.format.pending).toEqual([])
+    const final=snap.matches.find(m=>m.field_order==='SZ58')
+    expect(final).toMatchObject({tie_key:'F1',home:'李子园新月',away:'折耳根'})
+    const [[created]]=await db.execute('SELECT match_date,match_time,venue FROM match_schedules WHERE id=?',[final.id])
+    expect(created.match_time).toBeNull();expect(created.venue).toBeNull()
+    const [[draft]]=await db.execute('SELECT draft FROM competition_editions WHERE id=?',[eid])
+    expect(draft.draft.pending).toEqual(['本地未公开的后续修订'])
+    const third=await preview('third'),items=[{key:'T1/1',field_order:'SZ57',match_date:'2026-12-19'}]
+    expect(third.rows[0]).toMatchObject({field_order:'SZ57',home:'同济川足',away:'同济湘足'})
+    const [a,b]=await Promise.all([1,2].map(()=>post('generate',{stage_key:'third',token:third.token,items})))
+    expect([a.status(),b.status()]).toEqual([200,200])
+    expect([(await a.json()).data.created,(await b.json()).data.created].sort()).toEqual([0,1])
+    const [[fixture]]=await db.execute('SELECT schedule_revision FROM match_schedules WHERE id=?',[final.id])
+    const delayed=await request.post('/api/schedule/'+final.id+'/postponements',{headers,data:{mode:'pending',schedule_revision:fixture.schedule_revision}})
+    expect(delayed.status()).toBe(200)
+    expect((await preview('final')).rows[0]).toMatchObject({state:'existing',match_id:final.id})
+    expect((await preview('final')).rows[0].schedule).toContain('延期')
+    // A new official result supersedes S1's still recorded manual score.
+    await db.execute(`INSERT INTO match_publications(report_id,version_no,result_snapshot,published_at)
+      SELECT id,1,?,NOW() FROM match_reports WHERE schedule_id=?`,[JSON.stringify({home_score:0,away_score:2}),ids[55]])
+    expect((await preview('final')).rows[0]).toMatchObject({state:'review',match_id:final.id})
+    expect((await preview('semi')).downstream.map(m=>m.field_order)).toEqual(['SZ57','SZ58'])
+    expect((await format()).matches.find(m=>m.id===final.id)).toEqual(final)
+  }finally{
+    try{
+      await db.execute("UPDATE seasons SET is_active=0 WHERE season_code='KO-26'")
+      if(previous)await db.execute('UPDATE seasons SET is_active=1 WHERE id=?',[previous.id])
+    }finally{await db.end()}
+  }
+})

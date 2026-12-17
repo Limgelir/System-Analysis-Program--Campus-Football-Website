@@ -7,9 +7,9 @@
       <p v-if="error" role="alert">{{ error }}</p><p v-if="loading">加载中…</p><p v-else-if="!items.length">暂无报名历史</p>
       <article v-for="item in items" :key="item.id">
         <strong>{{ item.name }}</strong> · {{ item.student_id }}
-        <p>{{ item.status==='active'?'已报名':'已撤回' }} · {{ item.eligible?'当季资格有效':'资格失效或账号停用' }} · 意向：{{ intentionText(item.intentions) }}<span v-if="item.assigned_role"> · 已选派{{ roleText(item.assigned_role) }}</span></p>
-        <p v-if="item.venue_changed" class="warning">比赛场地已变化，请联系报名裁判核对。</p>
-        <p v-if="item.time_changed" class="warning">时间已变化，请联系核对。报名时：{{ item.match_date_snapshot }} {{ item.match_time_snapshot }}</p>
+        <p>{{ item.status==='active'?'已报名':item.status==='postponed'?'原报名因延期失效':'已撤回' }} · {{ item.eligible?'当季资格有效':'资格失效或账号停用' }} · 意向：{{ intentionText(item.intentions) }}<span v-if="item.assigned_role"> · 已选派{{ roleText(item.assigned_role) }}</span></p>
+        <p v-if="item.status==='active' && item.venue_changed" class="warning">比赛场地已变化，请联系报名裁判核对。</p>
+        <p v-if="item.status==='active' && item.time_changed" class="warning">时间已变化，请联系核对。报名时：{{ item.match_date_snapshot }} {{ item.match_time_snapshot }}</p>
         <button type="button" @click="showHistory(item.id)">变化记录</button>
         <ol v-if="histories[item.id]"><li v-for="event in histories[item.id]" :key="event.id">{{ formatDate(event.created_at) }} · {{ operations[event.operation] }} · {{ intentionText(event.after_snapshot.intentions) }} · 当时比赛：{{ event.after_snapshot.match_date_snapshot }} {{ event.after_snapshot.match_time_snapshot }}</li></ol>
       </article>
@@ -23,7 +23,7 @@ import {matchSignupAPI} from '../api/index.js'
 import {intentionText,roleText} from '../utils/matchSignup.js'
 const props=defineProps({scheduleId:{type:[Number,String],required:true}})
 const open=ref(false),items=ref([]),page=ref(1),pagination=ref({}),histories=ref({}),loading=ref(false),error=ref('')
-const operations={format_change:'管理员切换安排类型（无有效意向时自动撤回）',signup:'报名',update:'修改意向 / 确认改期',withdraw:'撤回',reapply:'重新报名'}
+const operations={postpone:'延期，原报名失效',format_change:'管理员切换安排类型（无有效意向时自动撤回）',signup:'报名',update:'修改意向 / 确认改期',withdraw:'撤回',reapply:'重新报名'}
 let sequence=0
 const formatDate=value=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
 async function load(){const seq=++sequence;loading.value=true;error.value='';try{const {data}=await matchSignupAPI.adminList(props.scheduleId,{page:page.value,page_size:20});if(seq===sequence){items.value=data.items;pagination.value=data.pagination;histories.value={}}}catch(e){if(seq===sequence)error.value=e?.response?.data?.message||'报名列表读取失败'}finally{if(seq===sequence)loading.value=false}}

@@ -54,6 +54,8 @@ app.use('/api/player/me/student-id', playerLoginLimiter);
 app.use('/api', apiLimiter);
 app.use('/api', (req,res,next) => { res.set('Cache-Control','no-store'); next(); });
 
+app.use('/api/account-lifecycle/student-id',playerLoginLimiter);
+app.use('/api/account-lifecycle',require('./routes/accountLifecycleRoutes'));
 app.use('/api/referee', refereeRoutes);
 app.use('/api/appearance', require('./routes/appearanceRoutes'));
 app.use('/api/public', require('./routes/playerPublicRoutes').publicRouter);
@@ -125,6 +127,7 @@ app.use((err, req, res, next) => {
 
 let httpServer = null;
 let shuttingDown = false;
+let dormancyTimer;
 
 async function startServer() {
   let connection;
@@ -147,6 +150,7 @@ async function startServer() {
     console.log(`✓ 环境: ${process.env.NODE_ENV}`);
     console.log(`✓ 数据库: ${process.env.DB_NAME}`);
     console.log(`✓ 上传目录: ${UPLOAD_ROOT}`);
+    dormancyTimer=require('./services/dormancyService').start();
     console.log('✓ 数据库迁移与生产安全检查已通过\n');
   } catch (error) {
     if (connection) connection.release();
@@ -159,6 +163,7 @@ async function startServer() {
 async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
+  clearInterval(dormancyTimer);
   console.log(`\n收到 ${signal}，正在安全停止服务...`);
 
   const forceExitTimer = setTimeout(() => {

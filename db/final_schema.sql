@@ -16,12 +16,16 @@ CREATE DATABASE IF NOT EXISTS referee_system
 USE referee_system;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS edition_match_rulings,edition_fixture_tags,edition_versions,edition_team_links,edition_terms,competition_editions,season_review_sources;
+DROP TABLE IF EXISTS account_identity_links,account_identity_requests,account_lifecycle_events,account_lifecycle_policy;
 
 -- 先删触发器
 DROP TRIGGER IF EXISTS trg_match_schedule_after_insert_create_report;
 
 -- 再删表（按依赖逆序）
 -- schema_migrations 由 backend 的迁移命令重新建立和登记基线
+DROP TABLE IF EXISTS schedule_completion_events;
+DROP TABLE IF EXISTS schedule_postponements;
 DROP TABLE IF EXISTS referee_match_signup_events;
 DROP TABLE IF EXISTS referee_match_signups;
 DROP TABLE IF EXISTS match_roster_selection_events;
@@ -392,6 +396,7 @@ CREATE TABLE match_reports (
   away_score INT NOT NULL DEFAULT 0 COMMENT '客队比赛阶段得分（手填，不含点球大战）',
   home_penalty_score INT NOT NULL DEFAULT 0 COMMENT '主队点球大战得分',
   away_penalty_score INT NOT NULL DEFAULT 0 COMMENT '客队点球大战得分',
+  fourth_official_image_paths JSON DEFAULT NULL,
   fourth_official_image_path VARCHAR(255) DEFAULT NULL COMMENT '比赛四官单图片路径',
   main_report_started_at DATETIME DEFAULT NULL COMMENT '主裁部分首次落库时间；任一分区开始后整场赛程锁定',
   supervisor_review_started_at DATETIME DEFAULT NULL COMMENT '监督部分首次落库时间；任一分区开始后整场赛程锁定',
@@ -561,7 +566,9 @@ CREATE TABLE match_cards (
   id INT PRIMARY KEY AUTO_INCREMENT COMMENT '红黄牌事件ID',
   report_id INT NOT NULL COMMENT '报告ID',
   team_id INT NOT NULL COMMENT '吃牌球员所属队伍ID',
-  team_player_id INT NOT NULL COMMENT '吃牌球员ID（必须来自名单）',
+  team_player_id INT DEFAULT NULL,
+  manager_key VARCHAR(64) DEFAULT NULL,
+  manager_name VARCHAR(100) DEFAULT NULL,
   card_type ENUM('yellow', 'red', 'second_yellow_red') NOT NULL COMMENT '牌类型',
   minute_base SMALLINT NOT NULL COMMENT '基础分钟，如 45',
   minute_extra SMALLINT NOT NULL DEFAULT 0 COMMENT '补时分钟，如 +2',
@@ -1172,7 +1179,7 @@ CREATE TABLE IF NOT EXISTS referee_match_signup_events (
 CREATE TABLE IF NOT EXISTS competition_discipline_events (
     id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
     competition_id INT NOT NULL,
-    operation ENUM('report','reset','adjust') NOT NULL,
+    operation ENUM('report','reset','adjust','edit') NOT NULL,
     report_id INT DEFAULT NULL,
     source_history_id BIGINT UNSIGNED DEFAULT NULL,
     actor_admin_id INT DEFAULT NULL,

@@ -39,6 +39,22 @@ router.get('/current', requireAuth, async (req, res) => {
  */
 router.use(requireAdmin);
 
+router.put('/:id/acceptance',async(req,res)=>{
+  try{res.json({success:true,data:await seasonService.markAcceptance(req.params.id,req.body.is_acceptance)});}
+  catch(e){res.status(400).json({success:false,message:publicErrorMessage(e,'设置赛季类型失败',400)});}
+});
+
+router.get('/:id/competition-roster/export', async (req, res) => {
+  try {
+    const { headers, rows } = await require('../services/competitionRosterExportService').exportRoster(req.params.id, req.query.league_type);
+    require('../utils/listQuery').sendCsv(res, headers, rows);
+  } catch (error) {
+    const status = error.isBusinessError ? error.statusCode || 400 : 500;
+    if (!error.isBusinessError) safeLog('赛事队员导出失败:', error, 'error');
+    res.status(status).json({ success: false, message: publicErrorMessage(error, '赛事队员导出失败，请稍后重试', status) });
+  }
+});
+
 /**
  * 获取全部赛季
  */
@@ -64,15 +80,15 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { season_code, season_name, start_date, end_date, is_active } = req.body;
+    const { season_code, season_name, start_date, end_date, is_active, player_review_policy, review_source_seasons, is_acceptance } = req.body;
 
     const season = await seasonService.createSeason({
       season_code,
       season_name,
       start_date,
       end_date,
-      is_active
-    });
+      is_active, player_review_policy, review_source_seasons, is_acceptance
+    }, req.user.id);
 
     res.status(201).json({
       success: true,
@@ -93,7 +109,7 @@ router.post('/', async (req, res) => {
  */
 router.put('/:id/activate', async (req, res) => {
   try {
-    const season = await seasonService.activateSeason(req.params.id);
+    const season = await seasonService.activateSeason(req.params.id,req.user.id);
     res.json({
       success: true,
       message: '赛季启用成功',

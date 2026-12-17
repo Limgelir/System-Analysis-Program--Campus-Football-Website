@@ -68,7 +68,19 @@ async function removeManagedReportUpload(relativePath) {
   }
 }
 
+function reportImagePaths(record) {
+  const list=record?.fourth_official_image_paths;
+  if (list != null) return typeof list==='string' ? JSON.parse(list) : list;
+  return record?.fourth_official_image_path ? [record.fourth_official_image_path] : [];
+}
+
+async function writeReportImages(c,id,paths) {
+  await c.execute('UPDATE match_reports SET fourth_official_image_paths=?,fourth_official_image_path=?,main_report_started_at=COALESCE(main_report_started_at,NOW()) WHERE id=?',
+    [JSON.stringify(paths),paths[0]||null,id]);
+}
+
 module.exports = {
+  reportImagePaths, writeReportImages,
   REPORT_UPLOAD_DIR,
   PUBLIC_REPORT_UPLOAD_PREFIX,
   uploadFourthOfficialImage,

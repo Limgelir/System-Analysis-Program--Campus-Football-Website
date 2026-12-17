@@ -16,9 +16,10 @@ module.exports = async ({ t, pool, state, request, expectStatus }) => {
     };
     try {
       const before=await snapshot();
+      await c.query('ALTER TABLE match_schedules DROP CHECK chk_postponement_date, DROP COLUMN postponement_status, DROP COLUMN completion_confirmed_at');
       await c.query('ALTER TABLE match_schedules DROP CHECK chk_schedule_match_end_time, DROP CHECK chk_schedule_match_time, DROP COLUMN match_time');
       await c.query("DELETE FROM schema_migrations WHERE version>='0018'");
-      const upgraded=await runPendingMigrations(c);assert.deepEqual(upgraded.executed.map(m=>m.version),['0018','0019','0020','0021','0022','0023','0024','0025','0026','0027','0028','0029','0030','0031','0032','0033','0034','0035','0036']);
+      const upgraded=await runPendingMigrations(c);assert.deepEqual(upgraded.executed.map(m=>m.version),['0018','0019','0020','0021','0022','0023','0024','0025','0026','0027','0028','0029','0030','0031','0032','0033','0034','0035','0036','0037','0038','0039','0040','0041','0042','0043','0044','0045']);
       assert.deepEqual(await snapshot(),before);
       const [[count]]=await c.query('SELECT COUNT(*) AS n FROM match_schedules WHERE match_time IS NOT NULL');assert.equal(count.n,0);
       await runPendingMigrations(c);await assertMigrationsCurrent(c);assert.deepEqual(await snapshot(),before);

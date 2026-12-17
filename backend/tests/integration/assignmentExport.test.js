@@ -10,6 +10,7 @@ test('比赛日选派导出 API', async t => {
     const headers = new Headers(); if (options.token) headers.set('Authorization', 'Bearer ' + options.token);
     if (options.body !== undefined) headers.set('Content-Type', 'application/json');
     const response = await fetch(`http://127.0.0.1:${server.address().port}` + path, { method: options.body === undefined ? 'GET' : 'POST', headers, body: options.body === undefined ? undefined : JSON.stringify(options.body) });
+    if (options.binary && response.ok) return {status:response.status, headers:response.headers, data:Buffer.from(await response.arrayBuffer())};
     const text = await response.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
     return { status: response.status, headers: response.headers, data };
   };

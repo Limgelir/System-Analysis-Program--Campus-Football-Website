@@ -4,12 +4,18 @@ const mysql=require('mysql2/promise');const bcrypt=require('bcryptjs');const {sp
 const {loadTestConnectionEnvironment,executeSqlScript}=require('./runApiIntegrationTests');
 const {runPendingMigrations,assertMigrationsCurrent}=require('../utils/migrationRunner');
 const root=path.resolve(__dirname,'../..');
-const playerMode=process.argv.includes('--player');
+const postponementsMode=process.argv.includes('--postponements');
+const completionMode=process.argv.includes('--completion');
+const phaseFourMode=process.argv.includes('--phase-four');
+const rankingsMode=process.argv.includes('--rankings');
+const playerMode=postponementsMode || process.argv.includes('--player');
+// The full referee suite also follows public links into the player site.
+const servePlayer=playerMode || completionMode || phaseFourMode || rankingsMode || process.argv.length===2;
 async function main(){
   const options=loadTestConnectionEnvironment();
   fs.mkdirSync(path.join(root,'.cache'),{recursive:true});
   if(!fs.existsSync(path.join(root,'frontend/dist/index.html')))throw Error('请先在 frontend 执行 npm run build');
-  if(playerMode&&!fs.existsSync(path.join(root,'player-frontend/dist/index.html')))throw Error('请先在 player-frontend 执行 npm run build');
+  if(servePlayer&&!fs.existsSync(path.join(root,'player-frontend/dist/index.html')))throw Error('请先在 player-frontend 执行 npm run build');
   const database=`tj_refweb_e2e_${crypto.randomBytes(6).toString('hex')}_test`;
   const uploads=fs.mkdtempSync(path.join(os.tmpdir(),'tj-refweb-e2e-'));
   const c=await mysql.createConnection(options.connection);
@@ -35,7 +41,7 @@ async function main(){
     server=await new Promise(resolve=>{const s=site.listen(0,'127.0.0.1',()=>resolve(s))});
     const url=`http://127.0.0.1:${server.address().port}`;
     let playerUrl;
-    if(playerMode){
+    if(servePlayer){
       const express=require('express'),playerApp=express();
       playerApp.use((req,res,next)=>req.path==='/api'||req.path.startsWith('/api/')?app(req,res,next):next());
       playerApp.use(express.static(path.join(root,'player-frontend/dist')));
@@ -46,7 +52,7 @@ async function main(){
     console.log(`✓ E2E 隔离服务 ${url}；随机库 ${database}；不使用日常账号`);
     const code=await new Promise((resolve,reject)=>{
       const frontendDir=playerMode?'player-frontend':'frontend';
-      child=spawn(process.execPath,[path.join(root,frontendDir,'node_modules/@playwright/test/cli.js'),'test','--config=playwright.config.js',...(process.argv.includes('--assignment-changes')?['tests/e2e/assignmentChanges.spec.js']:process.argv.includes('--assignment-export')?['tests/e2e/assignmentExport.spec.js']:process.argv.includes('--fourth-sheet')?['tests/e2e/fourthOfficialSheet.spec.js']:process.argv.includes('--admin-teams')?['tests/e2e/adminTeamManagement.spec.js']:process.argv.includes('--schedule-imports')?['tests/e2e/scheduleImports.spec.js']:process.argv.includes('--futsal')?['tests/e2e/futsal.spec.js']:process.argv.includes('--forfeits')?['tests/e2e/reportForfeits.spec.js']:process.argv.includes('--player-tags')?['tests/e2e/playerGenderTags.spec.js']:process.argv.includes('--colleges')?['tests/e2e/colleges.spec.js','tests/e2e/collegeChanges.spec.js']:process.argv.includes('--referee-grades')?['tests/e2e/refereeGrades.spec.js']:process.argv.includes('--team-auto-review')?['tests/e2e/teamAutoReview.spec.js']:[])],{cwd:path.join(root,frontendDir),windowsHide:true,stdio:'inherit',env:{...process.env,REFWEB_E2E:'1',E2E_MOBILE:process.argv.includes('--mobile')?'1':'0',E2E_BASE_URL:playerUrl||url,E2E_ADMIN_URL:url,E2E_PASSWORD:password}});
+      child=spawn(process.execPath,[path.join(root,frontendDir,'node_modules/@playwright/test/cli.js'),'test','--config=playwright.config.js',...(process.argv.includes('--group-report')?['tests/e2e/groupReport.spec.js']:process.argv.includes('--knockout')?['tests/e2e/knockoutSchedule.spec.js']:rankingsMode?['tests/e2e/editionRankings.spec.js']:phaseFourMode?['tests/e2e/phaseFour.spec.js']:completionMode?['tests/e2e/matchCompletion.spec.js']:postponementsMode?['tests/e2e/postponements.spec.js']:process.argv.includes('--competition-roster-export')?['tests/e2e/competitionRosterExport.spec.js']:process.argv.includes('--assignment-changes')?['tests/e2e/assignmentChanges.spec.js']:process.argv.includes('--assignment-export')?['tests/e2e/assignmentExport.spec.js']:process.argv.includes('--fourth-sheet')?['tests/e2e/fourthOfficialSheet.spec.js']:process.argv.includes('--admin-teams')?['tests/e2e/adminTeamManagement.spec.js']:process.argv.includes('--schedule-imports')?['tests/e2e/scheduleImports.spec.js']:process.argv.includes('--futsal')?['tests/e2e/futsal.spec.js']:process.argv.includes('--forfeits')?['tests/e2e/reportForfeits.spec.js']:process.argv.includes('--player-tags')?['tests/e2e/playerGenderTags.spec.js']:process.argv.includes('--colleges')?['tests/e2e/colleges.spec.js','tests/e2e/collegeChanges.spec.js']:process.argv.includes('--referee-grades')?['tests/e2e/refereeGrades.spec.js']:process.argv.includes('--team-auto-review')?['tests/e2e/teamAutoReview.spec.js']:[])],{cwd:path.join(root,frontendDir),windowsHide:true,stdio:'inherit',env:{...process.env,REFWEB_E2E:'1',E2E_MOBILE:process.argv.includes('--mobile')?'1':'0',E2E_BASE_URL:playerMode?playerUrl:url,E2E_PLAYER_URL:playerUrl||'',E2E_ADMIN_URL:url,E2E_PASSWORD:password}});
       child.once('error',reject);child.once('exit',code=>resolve(code??1));
     });process.exitCode=code;
   }finally{

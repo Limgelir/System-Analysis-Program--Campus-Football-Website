@@ -46,7 +46,7 @@ test('赛事可选规则、自动失败管理员可见、跨赛事参队与学�
     await player.getByLabel('自动审核成员1任场上队长').check();await player.getByLabel('自动审核成员2外援',{exact:true}).check();await player.getByLabel('自动审核成员2运训',{exact:true}).check()
     await player.getByRole('button',{name:'保存草稿',exact:true}).click();await expect(player.getByRole('status')).toContainText('草稿已保存')
     async function submit(){await player.getByRole('button',{name:'预览并提交',exact:true}).click();await player.getByRole('button',{name:'确认提交整队审核',exact:true}).click()}
-    await submit();await expect(player.getByRole('alert')).toContainText('自动审核失败');await expect(player.locator('.automatic-result li')).toHaveCount(4)
+    await submit();await player.getByRole('alertdialog').filter({hasText:'自动审核失败'}).getByRole('button',{name:'知道了'}).click();await expect(player.locator('.automatic-result li')).toHaveCount(4)
     const kind=process.env.E2E_MOBILE==='1'?'mobile':'desktop'
     await player.screenshot({path:path.resolve('../.cache/team-auto-review-player-'+kind+'.png'),fullPage:true})
     async function openReview(status){await admin.goto('/admin-team-applications');await admin.getByLabel('球队申请状态').selectOption(status);await admin.getByLabel('查询队名').fill('自动审核浏览器球队');await admin.getByRole('button',{name:'查询球队报名',exact:true}).click();await expect(admin.locator('tbody tr')).toHaveCount(1);await admin.getByRole('button',{name:'查看球队申请',exact:true}).click();await expect(admin.locator('.team-review-detail')).toBeVisible()}
@@ -59,7 +59,7 @@ test('赛事可选规则、自动失败管理员可见、跨赛事参队与学�
     await admin.getByRole('button',{name:'自动审核成员1学籍详情',exact:true}).click();await expect(admin.locator('.academic-review img')).toBeVisible();expect(await admin.locator('.academic-review img').evaluate(i=>i.naturalWidth)).toBeGreaterThan(100)
     await admin.screenshot({path:path.resolve('../.cache/team-auto-review-admin-'+kind+'.png'),fullPage:true})
     for(const page of [admin,player])expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
-    await admin.getByRole('button',{name:'人工通过自动审核失败',exact:true}).click();await expect(admin.getByRole('alert')).toContainText('不能为空')
+    await admin.getByRole('button',{name:'人工通过自动审核失败',exact:true}).click();await admin.getByRole('alertdialog').filter({hasText:'不能为空'}).getByRole('button',{name:'知道了'}).click()
     await setLimits({'大名单最低人数':'2','最多学院数':'2','最多外援人数':'1','最多运训人数':'1'})
     await player.getByRole('button',{name:'重新载入（放弃未保存）',exact:true}).click();await submit();await expect(player.getByRole('status')).toContainText('自动审核通过')
     await openReview('pending');await admin.getByRole('button',{name:'通过整队报名',exact:true}).click();await expect(admin.getByRole('status')).toContainText('已进入正式球队库')

@@ -62,7 +62,11 @@ module.exports = async ({ t, pool, state, request, expectStatus }) => {
     const before=await detail(match.id);
     const service=require('../../services/scheduleService'),original=service.createScheduleInTransaction;
     const mocked=context.mock.method(service,'createScheduleInTransaction',async function(c,data){if(data.field_order==='R2')throw new Error('注入失败');return original.call(this,c,data);});
-    await confirm(p,400);mocked.mock.restore();assert.deepEqual(await detail(match.id),before);
+    await confirm(p,400);mocked.mock.restore();
+    const after=await detail(match.id);
+    // The deletion check is timestamped at read time, independently of any schedule write.
+    assert.ok(Date.parse(after.delete_state.checked_at)>=Date.parse(before.delete_state.checked_at));
+    assert.deepEqual({...after,delete_state:{...after.delete_state,checked_at:before.delete_state.checked_at}},before);
     assert.equal((await pool.execute('SELECT id FROM match_schedules WHERE season_id=? AND field_order=?',[season.id,'R2']))[0].length,0);
     const result=await confirm(p);assert.equal(result.created_count,1);assert.equal(result.replaced_count,1);assert.equal(result.schedule_ids[0],match.id);
     const newMatch=await detail(result.schedule_ids[1]);assert.equal(newMatch.futsal,true);assert.equal(newMatch.supervisor_required,true);

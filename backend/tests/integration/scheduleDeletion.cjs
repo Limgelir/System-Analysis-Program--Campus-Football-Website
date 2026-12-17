@@ -9,9 +9,9 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
  const call=async(url,body,method,expected=200,token=admin)=>{const r=await request(url,{body,method,token});expectStatus(r,expected,url);return r.data.data;};
  const [[clock]]=await pool.query("SELECT DATE_FORMAT(UTC_TIMESTAMP()+INTERVAL 8 HOUR,'%Y-%m-%d') today");
  const day=n=>new Date(Date.parse(clock.today+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
- const season=await call('/api/season',{season_code:'DELETE-RULE',season_name:'开球前删除验收',start_date:day(-30),end_date:day(365),is_active:true},'POST',201);
+ const season=await call('/api/season',{season_code:'DELETE-RULE',season_name:'任意状态删除验收',start_date:day(-30),end_date:day(365),is_active:true},'POST',201);
  const [comp]=await pool.execute("INSERT INTO season_competitions(season_id,league_type,is_enabled,yellow_threshold,yellow_suspension,red_threshold,red_suspension) VALUES (?,'删除验收赛',1,3,1,1,1)",[season.id]);
- const refs=[],teams=[],players=[],external=[];
+ const refs=[],teams=[],players=[],external=[],accounts=[];
  for(let i=0;i<2;i++){
   const password='DeleteRule!2026',student_id='DELETE-REF-'+i,name='删除验收裁判'+i;
   await pool.execute("INSERT INTO referee(student_id,name,password_hash,grade,target_level,level_promoted_at,match_types,must_change_password,is_active) VALUES (?,?,?,'一级','一级','2025-01-01','足协杯',0,1)",[student_id,name,await bcrypt.hash(password,4)]);
@@ -23,6 +23,8 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
   const [team]=await pool.execute("INSERT INTO team(season_id,team_name,league_type) VALUES (?,?,'删除验收赛')",[season.id,'删除验收球队'+i]);teams.push(team.insertId);
   const [batch]=await pool.execute('INSERT INTO team_roster_batches(team_id,season_id,version_no,effective_from) VALUES (?,?,1,?)',[team.insertId,season.id,day(-30)]);
   const [player]=await pool.execute("INSERT INTO team_player(roster_batch_id,team_id,jersey_number,player_name) VALUES (?,?,?,?)",[batch.insertId,team.insertId,String(i+7),'删除验收球员'+i]);players.push(player.insertId);
+  const [account]=await pool.execute("INSERT INTO player_accounts(student_id,name,college,gender,password_hash) VALUES (?,?,'土木工程学院','male',?)",['DELETE-PLAYER-'+i,'删除验收球员'+i,await bcrypt.hash(password,4)]);accounts.push(account.insertId);
+  await pool.execute('UPDATE team_player SET player_account_id=? WHERE id=?',[account.insertId,player.insertId]);
  }
  const base={match_type:'删除验收赛',team_a_id:teams[0],team_b_id:teams[1],match_date:day(1),match_time:'17:35',venue:'樱花人草',main_referee_id:refs[0].id,assistant1_id:'external:'+external[0].id,assistant2_id:'external:'+external[1].id,fourth_official_id:refs[1].id,supervisor_id:refs[0].id};
  const create=(field_order,extra={})=>call('/api/schedule',{...base,field_order,...extra},'POST');
@@ -33,25 +35,24 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
   return call('/api/match-signups/'+id,{action,intentions:['main'],revision:row?.signup_revision||0,schedule_revision:(await detail(id)).schedule_revision},'PUT',200,ref.token);
  };
  const rowCount=async(table,where,params)=>(await pool.execute(`SELECT COUNT(*) n FROM ${table} WHERE ${where}`,params))[0][0].n;
- const snapshots=async()=>{const out={};for(const table of ['referee','referee_profile','team','team_player','team_roster_batches'])out[table]=(await pool.query('SELECT * FROM '+table+' ORDER BY '+(table==='referee_profile'?'referee_id':'id')))[0];return out;};
+ const snapshots=async()=>{const out={};for(const table of ['admin','referee','referee_profile','external_referees','player_accounts','team','team_player','team_roster_batches'])out[table]=(await pool.query('SELECT * FROM '+table+' ORDER BY '+(table==='referee_profile'?'referee_id':'id')))[0];return out;};
  const audit=async()=>{
   assert.deepEqual(await auditCounts(),auditBefore,'删除后不新增数据审计问题');
   let result;try{result=await require('node:util').promisify(require('node:child_process').execFile)(process.execPath,[path.resolve(__dirname,'../../scripts/audit.js')],{cwd:path.resolve(__dirname,'../..'),env:process.env,timeout:15000});}catch(error){assert.ok(auditBefore.some(row=>row.count>0),'独立删除验收审计必须全通过');assert.equal(error.code,1);assert.equal(error.stderr,'');result=error;}
   assert.match(result.stdout,/"missing_upload_count":0/);assert.match(result.stdout,/"orphan_upload_count":0/);
  };
  let keep=await create('DEL-KEEP');
- await t.test('删除仅限管理员，时间待定、恰好开球及过去比赛均禁止，旧选派版本拒绝',async()=>{
+ await t.test('删除仅限管理员，时间待定、进行中和过去比赛都可删，旧选派版本仍拒绝',async()=>{
   const future=await create('DEL-AUTH');assert.equal(future.delete_state.can_delete,true);
   await call('/api/schedule/'+future.id,undefined,'DELETE',401,null);
   await call('/api/schedule/'+future.id,undefined,'DELETE',403,refs[0].token);
   await call('/api/schedule/'+future.id,{schedule_revision:999},'DELETE',409);
   const unknown=await create('DEL-UNSET');await pool.execute('UPDATE match_schedules SET match_time=NULL WHERE id=?',[unknown.id]);
-  assert.equal((await detail(unknown.id)).delete_state.reason_code,'SCHEDULE_KICKOFF_UNSET');
-  const rejected=await request('/api/schedule/'+unknown.id,{token:admin,method:'DELETE'});expectStatus(rejected,400,'待定禁止');assert.equal(rejected.data.code,'SCHEDULE_KICKOFF_UNSET');
-  await pool.execute('UPDATE match_schedules SET match_time=? WHERE id=?',['17:35',unknown.id]);await call('/api/schedule/'+unknown.id,undefined,'DELETE');
+  assert.equal((await detail(unknown.id)).delete_state.can_delete,true);
+  await call('/api/schedule/'+unknown.id,undefined,'DELETE');
   for(const [order,date] of [['DEL-PAST',day(-1)],['DEL-TODAY',day(0)]]){
-   const m=await create(order,{match_date:date,match_time:'00:00'});assert.equal(m.delete_state.can_delete,false);
-   await call('/api/schedule/'+m.id,undefined,'DELETE',400);
+   const m=await create(order,{match_date:date,match_time:'00:00',match_end_time:'23:59'});assert.equal(m.delete_state.can_delete,true);
+   const result=await call('/api/schedule/'+m.id,undefined,'DELETE');assert.equal(result.delete_rule,'admin-any-time');
   }
   const listed=await call('/api/schedule?season_id='+season.id);assert.equal(listed.find(m=>m.id===future.id).delete_state.can_delete,true);
   await call('/api/schedule/'+future.id,{schedule_revision:future.schedule_revision},'DELETE');
@@ -93,26 +94,68 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
   await call('/api/schedule/'+keep.id,undefined,'DELETE');
   await assert.rejects(fs.stat(path.join(process.env.UPLOAD_DIR,'reports',path.basename(imagePaths[1]))),{code:'ENOENT'});
  });
- await t.test('删除遗留提前发布的比赛会撤销公开比分、执裁统计和红黄牌累计',async()=>{
+ await t.test('删除已结束且双区提交的比赛会撤销公开比分、球员进球、执裁场次及评分、红黄牌累计',async()=>{
   const m=await create('DEL-PUBLISHED',{match_date:day(-1),match_time:'00:00'}),url='/api/report/schedule/'+m.id;
   await call(url+'/main',{home_score:1,away_score:0,goals:[{player_team_id:teams[0],credited_team_id:teams[0],team_player_id:players[0],goal_type:'normal',minute_base:20}],cards:[{team_id:teams[0],team_player_id:players[0],card_type:'red',minute_base:30}],stats:[{role:'main',running_distance_m:6000}]},'POST',200,refs[0].token);
   await call(url+'/main/submit',{},'POST',200,refs[0].token);
+  await call(url+'/supervisor',{reviews:['main','assistant1','assistant2','fourth'].map(target_role=>({target_role,score:8,advice:'已结束比赛评分'}))},'POST',200,refs[0].token);
+  await call(url+'/supervisor/submit',{},'POST',200,refs[0].token);
+  const report=await call(url),publicService=require('../../services/playerPublicService');
+  assert.equal(report.report.main_report_status,'submitted');assert.equal(report.report.supervisor_review_status,'submitted');
+  assert.equal((await publicService.matches(teams[0],pool,accounts[0])).my_goals,1);
+  const published=await call('/api/public/teams/'+teams[0],undefined,'GET',200,null);assert.ok(published.matches.find(r=>r.id===m.id).result);
+  const refBefore=await call('/api/referee/'+refs[0].id,undefined,'GET',200,refs[0].token);
+  assert.ok((await call('/api/schedule/my-stat-trends',undefined,'GET',200,refs[0].token)).some(r=>r.schedule_id===m.id));
   const discipline=require('../../services/disciplineService');const before=await discipline.summary(comp.insertId);assert.equal(before.groups[0].players[0].total_red,1);
-  // Only the isolated fixture bypasses edit locks to represent an old prematurely submitted future match.
-  await pool.execute('UPDATE match_schedules SET match_date=? WHERE id=?',[day(1),m.id]);
+  const preserved=await snapshots();
   await call('/api/schedule/'+m.id,undefined,'DELETE');
   const after=await discipline.summary(comp.insertId);assert.equal(after.groups[0].players[0].total_red,0);assert.equal(after.groups[0].players[0].remaining,0);assert.ok(after.revision>before.revision);
-  assert.equal(await rowCount('match_publications','report_id=?',[m.report_id]),0);
+  for(const table of ['match_referee_stats','match_referee_reviews','match_cards','match_goals','report_actor_events','report_section_states','report_section_history','match_publications','competition_discipline_events'])assert.equal(await rowCount(table,'report_id=?',[report.report.id]),0,table);
+  assert.equal((await publicService.matches(teams[0],pool,accounts[0])).my_goals,0);
+  assert.ok(!(await call('/api/public/teams/'+teams[0],undefined,'GET',200,null)).matches.some(r=>r.id===m.id));
+  await call('/api/public/matches/'+m.id,undefined,'GET',404,null);await call(url,undefined,'GET',404);
+  const refAfter=await call('/api/referee/'+refs[0].id,undefined,'GET',200,refs[0].token);assert.equal(refAfter.officiated_count_system,refBefore.officiated_count_system-1);assert.equal(refAfter.officiated_count_total,refBefore.officiated_count_total-1);
   const trends=await call('/api/schedule/my-stat-trends',undefined,'GET',200,refs[0].token);assert.ok(!trends.some(r=>r.schedule_id===m.id));
+  assert.deepEqual(await snapshots(),preserved);
  });
- await t.test('并发报名与删除串行化，双重删除只成功一次；等待锁后按新时间重新判断',async()=>{
+ await t.test('已执行停赛的比赛删除后不再抵扣场数，删处罚来源后取消累计及未来停赛',async()=>{
+  const discipline=require('../../services/disciplineService');
+  const cardMatch=await create('DEL-CARD',{match_date:day(-3),match_time:'00:00'});
+  const served=await create('DEL-SERVED',{match_date:day(-2),match_time:'00:00'});
+  const next=await create('DEL-NEXT');
+  for(const m of [cardMatch,served]){
+   await call('/api/report/schedule/'+m.id+'/main',{home_score:0,away_score:0,cards:m.id===cardMatch.id?[{team_id:teams[0],team_player_id:players[0],card_type:'red',minute_base:10}]:[]},'POST',200,refs[0].token);
+   await call('/api/report/schedule/'+m.id+'/main/submit',{},'POST',200,refs[0].token);
+  }
+  assert.equal((await discipline.summary(comp.insertId)).groups[0].players[0].remaining,0);
+  await call('/api/schedule/'+served.id,undefined,'DELETE');
+  const after=await discipline.summary(comp.insertId);assert.equal(after.groups[0].players[0].remaining,1);assert.equal(after.groups[0].players[0].total_red,1);
+  assert.ok(!after.groups[0].players[0].records.some(r=>r.schedule_id===served.id));
+  assert.equal((await discipline.projections(comp.insertId)).matches.find(m=>m.schedule_id===next.id).suspensions.length,1);
+  await call('/api/schedule/'+cardMatch.id,undefined,'DELETE');
+  assert.equal((await discipline.summary(comp.insertId)).groups[0].players[0].remaining,0);
+  assert.equal((await discipline.projections(comp.insertId)).matches.find(m=>m.schedule_id===next.id).suspensions.length,0);
+ });
+ await t.test('报告退回、修订和换人历史随删除清理，停用赛季同样可删除',async()=>{
+  const m=await create('DEL-HISTORY',{match_date:day(-1),match_time:'00:00'}),url='/api/report/schedule/'+m.id;
+  await call(url+'/main',{home_score:0,away_score:0,stats:[{role:'main',running_distance_m:4500}]},'POST',200,refs[0].token);
+  await call(url+'/main/submit',{},'POST',200,refs[0].token);
+  await call('/api/report/admin/schedule/'+m.id+'/sections/main/revise',{reason:'删除验收修订',data:{home_score:0,away_score:0}},'POST');
+  await call('/api/schedule/'+m.id+'/assign-referees',{main_referee_id:refs[1].id,fourth_official_id:null},'PUT');
+  const report=await call(url);assert.equal(report.report.main_report_status,'returned');
+  assert.ok(await rowCount('report_section_history',"report_id=? AND operation='reassign'",[report.report.id]));
+  await pool.execute('UPDATE seasons SET is_active=0 WHERE id=?',[season.id]);
+  try{await call('/api/schedule/'+m.id,undefined,'DELETE');}finally{await pool.execute('UPDATE seasons SET is_active=1 WHERE id=?',[season.id]);}
+  assert.equal(await rowCount('report_section_history','report_id=?',[report.report.id]),0);assert.equal(await rowCount('report_actor_events','report_id=?',[report.report.id]),0);
+ });
+ await t.test('并发报名与删除串行化，双重删除只成功一次；等待锁期间开赛仍可删除',async()=>{
   const m=await create('DEL-RACE');
   const results=await Promise.all([request('/api/match-signups/'+m.id,{method:'PUT',token:refs[0].token,body:{action:'save',intentions:['main'],revision:0,schedule_revision:m.schedule_revision}}),request('/api/schedule/'+m.id,{method:'DELETE',token:admin})]);
   assert.equal(results[1].status,200);assert.ok([200,404].includes(results[0].status));assert.equal(await rowCount('referee_match_signups','schedule_id=?',[m.id]),0);
   const twice=await create('DEL-TWICE');const deleted=await Promise.all([1,2].map(()=>request('/api/schedule/'+twice.id,{method:'DELETE',token:admin})));assert.deepEqual(deleted.map(r=>r.status).sort(),[200,404]);
   const waiting=await create('DEL-LOCK'),c=await pool.getConnection();let pending;
-  try{await c.beginTransaction();await c.execute('UPDATE match_schedules SET match_date=?,match_time=? WHERE id=?',[day(-1),'00:00',waiting.id]);pending=request('/api/schedule/'+waiting.id,{method:'DELETE',token:admin});await new Promise(resolve=>setTimeout(resolve,50));await c.commit();expectStatus(await pending,400,'锁后重新判断');}finally{await c.rollback();c.release();}
-  assert.equal(await rowCount('match_schedules','id=?',[waiting.id]),1);assert.equal(await rowCount('match_official_assignments','schedule_id=?',[waiting.id]),5);
+  try{await c.beginTransaction();await c.execute('UPDATE match_schedules SET match_date=?,match_time=? WHERE id=?',[day(-1),'00:00',waiting.id]);pending=request('/api/schedule/'+waiting.id,{method:'DELETE',token:admin});await new Promise(resolve=>setTimeout(resolve,50));await c.commit();expectStatus(await pending,200,'锁后仍可删除');}finally{await c.rollback();c.release();}
+  assert.equal(await rowCount('match_schedules','id=?',[waiting.id]),0);assert.equal(await rowCount('match_official_assignments','schedule_id=?',[waiting.id]),0);
   await audit();
  });
 };

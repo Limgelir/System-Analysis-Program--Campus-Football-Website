@@ -69,7 +69,7 @@ test('负责人建队、队长协作、普通队员只读；旧页面不能覆�
   await save(); await captain.goto(applicationUrl); await expect(captain.getByRole('button', { name: '保存草稿' })).toBeVisible()
   await ordinary.goto(applicationUrl); await expect(ordinary.getByRole('button', { name: '保存草稿' })).toHaveCount(0); await expect(ordinary.locator('.member-card').first()).not.toContainText('BROWSER-TEAM-1')
   await captain.getByLabel('袜子主要颜色').fill('白'); await save(captain)
-  await manager.getByLabel('上衣主要颜色').fill('蓝'); await manager.getByRole('button', { name: '保存草稿' }).click(); await expect(manager.getByRole('alert')).toContainText('内容已变化'); await expect(manager.getByLabel('上衣主要颜色')).toHaveValue('蓝')
+  await manager.getByLabel('上衣主要颜色').fill('蓝'); await manager.getByRole('button', { name: '保存草稿' }).click(); await manager.getByRole('alertdialog').filter({hasText:'内容已变化'}).getByRole('button',{name:'知道了'}).click(); await expect(manager.getByLabel('上衣主要颜色')).toHaveValue('蓝')
   manager.once('dialog',d=>d.dismiss()); await manager.getByRole('button', { name: '重新载入（放弃未保存）' }).click(); await expect(manager.getByLabel('上衣主要颜色')).toHaveValue('蓝'); manager.once('dialog',d=>d.accept()); await manager.getByRole('button', { name: '重新载入（放弃未保存）' }).click(); await expect(manager.getByLabel('袜子主要颜色')).toHaveValue('白'); await submit()
   await expect(manager.getByRole('button', { name: '保存草稿' })).toHaveCount(0)
 })
@@ -77,7 +77,7 @@ test('负责人建队、队长协作、普通队员只读；旧页面不能覆�
 test('管理员查看学籍并指定退回人员；截止后只开放指定替换，重提后正式发布', async () => {
   await window(false); await query(); await expect(admin.locator('.admin-team-counts')).toContainText('外援 1'); await expect(admin.locator('.admin-team-counts')).toContainText('运训 1')
   await admin.getByRole('button', { name: '组队浏览器1学籍详情' }).click(); await expect(admin.locator('.academic-review img')).toBeVisible(); expect(await admin.locator('.academic-review img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0)
-  await admin.getByRole('button', { name: '退回球队补正' }).click(); await expect(admin.getByRole('alert')).toContainText('不能为空')
+  await admin.getByRole('button', { name: '退回球队补正' }).click(); await admin.getByRole('alertdialog').filter({hasText:'不能为空'}).getByRole('button',{name:'知道了'}).click()
   await admin.getByLabel('允许替换组队浏览器2').check(); await admin.getByLabel('组队浏览器2的退回说明').fill('指定球员需要替换'); await admin.getByLabel('整队审核说明／退回理由').fill('请更换指定球员，其他人员不变'); await admin.getByRole('button', { name: '退回球队补正' }).click(); await expect(admin.getByRole('status')).toContainText('已退回')
   await manager.reload(); await expect(manager.getByRole('button', { name: '替换组队浏览器2', exact: true })).toBeVisible(); await expect(manager.getByRole('button', { name: '移除组队浏览器1' })).toHaveCount(0); await expect(manager.getByLabel('添加球员学号')).toHaveCount(0)
   await manager.getByRole('button', { name: '替换组队浏览器2', exact: true }).click(); await manager.getByLabel('替换为此学号球员').fill('BROWSER-TEAM-3'); await manager.getByRole('button', { name: '确认替换球员' }).click(); await expect(manager.getByLabel('组队浏览器3号码')).toBeVisible(); await save(); await submit()
@@ -93,7 +93,7 @@ test('窗口外角色申请可以撤回重提、退回再申请；审批后新�
   await admin.goto('/admin-team-applications'); await admin.getByRole('button', { name: '角色变更', exact: true }).click(); await admin.getByRole('button', { name: '审核角色变更' }).click(); await admin.getByLabel('角色审核说明／退回理由').fill('补充交接说明'); await admin.getByRole('button', { name: '退回角色变更', exact: true }).click(); await expect(admin.getByRole('status')).toContainText('已退回')
   await panel.getByRole('button', { name: '刷新角色申请' }).click(); await expect(panel.locator('.role-requests')).toContainText('已退回'); await panel.getByLabel('角色变更说明').fill('已完成负责人交接'); await panel.getByRole('button', { name: '提交角色变更申请' }).click(); await expect(panel.locator('.role-requests li')).toHaveCount(3)
   await admin.getByRole('button', { name: '查询角色申请' }).click(); await admin.getByRole('button', { name: '审核角色变更' }).click(); await admin.getByRole('button', { name: '通过角色变更' }).click(); await expect(admin.getByRole('status')).toContainText('权限立即生效')
-  await manager.reload(); await expect(manager.getByRole('alert')).toContainText('只有本队'); await expect(manager.locator('.team-role-panel')).toHaveCount(0)
+  await manager.reload(); await manager.getByRole('alertdialog').filter({hasText:'只有本队'}).getByRole('button',{name:'知道了'}).click(); await expect(manager.locator('.team-role-panel')).toHaveCount(0)
   await login(ordinary, 4); await ordinary.goto(applicationUrl); await expect(ordinary.locator('.team-role-panel')).toBeVisible(); await expect(ordinary.getByText('负责人：组队浏览器4 · BROWSER-TEAM-4', { exact: true })).toBeVisible()
 })
 

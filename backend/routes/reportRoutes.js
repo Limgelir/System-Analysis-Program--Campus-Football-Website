@@ -51,6 +51,38 @@ function runFourthOfficialUpload(req, res) {
   })
 }
 
+// Parse files first, then write content, image selection, publication and history in one report transaction.
+for(const [prefix,guard] of [['',requireReferee],['/admin',requireAdmin]]){
+  router.post(prefix+'/schedule/:scheduleId/main-bundle/:action',guard,async(req,res)=>{
+    try{
+      const action=req.params.action;
+      if(!['save','submit'].includes(action) && !(prefix && action==='revise-images'))return res.sendStatus(404);
+      await new Promise((resolve,reject)=>uploadFourthOfficialImage.array('images',10)(req,res,e=>e?reject(e):resolve()));
+      const files=req.files || [];
+      if(files.reduce((sum,f)=>sum+f.size,0)>10*1024*1024)throw new Error('每次新选图片合计不能超过10 MB');
+      for(const file of files)await assertStoredImageSignature(file);
+      let body;try{body=JSON.parse(req.body.payload)}catch{throw new Error('报告内容格式有误');}
+      const data=await reportService.writeMainBundle(parseScheduleId(req.params.scheduleId),buildViewer(req),action,body,files);
+      res.json({success:true,data});
+    }catch(e){
+      await Promise.all((req.files || []).map(removeStoredFile));
+      const status=e.statusCode||400;
+      res.status(status).json({success:false,code:e.code,message:publicErrorMessage(e,'报告或图片保存失败',status)});
+    }
+  });
+}
+
+for (const [path,guard,handler] of [
+  ['/schedule/:scheduleId/group-officials', requireAuth, (id,viewer,body)=>require('../services/groupReportAssignments').candidates(id,viewer,body.names)],
+  ['/schedule/:scheduleId/group-reassign', requireReferee, (id,viewer,body)=>require('../services/groupReportAssignments').correct(id,viewer,body)],
+  ['/admin/schedule/:scheduleId/group-import', requireAdmin, (id,viewer,body)=>reportService.importGroupReport(id,viewer,body)],
+  ['/schedule/:scheduleId/resolve-write', requireAuth, (id,viewer,body)=>require('../services/reportWriteReceipt').resolve(id,viewer,body.request_id)]
+]) {
+  router.post(path,guard,async(req,res)=>{
+    try {res.json({success:true,data:await handler(parseScheduleId(req.params.scheduleId),buildViewer(req),req.body)});}
+    catch(e){const status=e.statusCode||400;res.status(status).json({success:false,code:e.code,message:publicErrorMessage(e,'报告操作失败',status)});}
+  });
+}
 router.get('/admin/schedule/:scheduleId/rosters',requireAdmin,async(req,res)=>{try{res.json({success:true,data:await require('../services/matchRosterService').detail(req.params.scheduleId,req.user)});}catch(e){res.status(e.statusCode||400).json({success:false,message:publicErrorMessage(e,'获取比赛名单失败',e.statusCode||400)});}});
 router.put('/admin/schedule/:scheduleId/rosters',requireAdmin,async(req,res)=>{try{res.json({success:true,data:await require('../services/matchRosterService').change(req.params.scheduleId,req.user,req.body)});}catch(e){res.status(e.statusCode||400).json({success:false,message:publicErrorMessage(e,'修改比赛名单失败',e.statusCode||400)});}});
 router.get('/schedule/:scheduleId', requireAuth, async (req, res) => {

@@ -31,7 +31,7 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
       await assert.rejects(run('pb6-small','append','large'),/不能更改规模/);
       const publicTeam=await call('/api/public/teams/'+small.teams[0].team_id,undefined,null);
       assert.deepEqual(publicTeam.matches.map(m=>m.status),['published','revising','unpublished']);
-      assert.equal(publicTeam.matches[1].result.home_score,1);assert.equal(publicTeam.players[1].is_foreign,1);assert.equal(publicTeam.players[1].is_sports_training,1);
+      assert.equal(publicTeam.matches[1].result.home_score,1);assert.ok(!Object.hasOwn(publicTeam.players[1],'is_foreign'));assert.ok(!Object.hasOwn(publicTeam.players[1],'is_sports_training'));
       const reg=await call('/api/player-admin/season-registrations/'+small.players[1].registration_id);
       assert.equal((await request(`/api/player-admin/season-registrations/${reg.registration.id}/files/${reg.files[0].id}`,{token:state.tokens.admin})).status,200);
     });

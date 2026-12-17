@@ -45,6 +45,7 @@
         </div>
       </section>
 
+      <p v-if="!mustChangePassword"><RouterLink to="/admin-editions">赛事届次与赛制</RouterLink> · <RouterLink to="/admin-account-lifecycle">学号关联与账号休眠</RouterLink></p>
       <AdminWorkbench v-if="!mustChangePassword" />
       <div class="entry-grid"><div class="entry-card entry-card-primary"><div class="entry-title">裁判选派</div><div class="entry-desc">按比赛类型和比赛日查看已报名裁判员、参队信息，逐场确定裁判组。</div><button class="btn-primary" @click="$router.push('/admin-assignments')">前往裁判选派</button></div><div class="entry-card"><div class="entry-title">红黄牌与停赛</div><div class="entry-desc">按球队查看累计、核对停赛，阶段结束后清零。</div><button class="btn-primary" @click="$router.push('/admin-discipline')">前往红黄牌与停赛</button></div>
         <div class="entry-card"><div class="entry-title">球队报名与角色审核</div><div class="entry-desc">审核球员线上组队、指定退回补正人员，处理负责人和场上队长变更。</div><button class="btn-primary" @click="$router.push('/admin-team-applications')">前往球队报名审核</button></div>

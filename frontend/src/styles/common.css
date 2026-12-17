@@ -377,11 +377,11 @@ tbody tr:last-child td {
     gap: 1rem;
     text-align: center;
   }
-
+  
   .tabs {
     flex-direction: column;
   }
-
+  
   .tab-button {
     width: 100%;
   }

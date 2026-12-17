@@ -103,7 +103,18 @@ function collectAssignedReferees(payload = {}) {
     .filter(item => Number.isInteger(item.refereeId) && item.refereeId > 0);
 }
 
-function validateScheduleMutationPayload(data = {}, { allowUnknownTime = false, allowUnknownVenue = false } = {}) {
+function validateMatchDate(value) {
+  if (!value) throw createBusinessError('缺少必要参数：match_date', {code:'MATCH_DATE_REQUIRED'});
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) throw createBusinessError('match_date 格式必须为 YYYY-MM-DD', {code:'MATCH_DATE_INVALID'});
+  const [, year, month, day] = match.map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    throw createBusinessError('match_date 不是有效日期', {code:'MATCH_DATE_INVALID'});
+  }
+}
+
+function validateScheduleMutationPayload(data = {}, { allowUnknownTime = false, allowUnknownVenue = false, allowPendingDate = false } = {}) {
   const payload = normalizeScheduleMutationPayload(data);
 
   if (!payload.match_type) {
@@ -120,29 +131,7 @@ function validateScheduleMutationPayload(data = {}, { allowUnknownTime = false, 
     });
   }
 
-  if (!payload.match_date) {
-    throw createBusinessError('缺少必要参数：match_date', {
-      code: 'MATCH_DATE_REQUIRED'
-    });
-  }
-
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(payload.match_date);
-  if (!dateMatch) {
-    throw createBusinessError('match_date 格式必须为 YYYY-MM-DD', {
-      code: 'MATCH_DATE_INVALID'
-    });
-  }
-  const [, year, month, day] = dateMatch.map(Number);
-  const parsedDate = new Date(Date.UTC(year, month - 1, day));
-  if (
-    parsedDate.getUTCFullYear() !== year ||
-    parsedDate.getUTCMonth() !== month - 1 ||
-    parsedDate.getUTCDate() !== day
-  ) {
-    throw createBusinessError('match_date 不是有效日期', {
-      code: 'MATCH_DATE_INVALID'
-    });
-  }
+  if (payload.match_date || !allowPendingDate) validateMatchDate(payload.match_date);
 
   Object.assign(payload,require('./matchVenue').validateVenue(payload,{allowUnknown:allowUnknownVenue}));
   const time = payload.match_time;

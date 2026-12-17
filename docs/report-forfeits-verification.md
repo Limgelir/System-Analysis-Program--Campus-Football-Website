@@ -1,6 +1,6 @@
 # 裁判报告弃权功能与验收
 
-2026-10-12，按用户确认的规则实现并通过本地验收；应用提交 `a4538ba` 已推送，在完整CI通过后于12:46上线，实际停服约21秒。生产库已增量迁移至0032；本地日常业务库未执行迁移。详见[上线记录](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/report-forfeits-production-verification-20261012.md)。
+2026-10-12，按用户确认的规则实现并通过本地验收；应用提交 `a4538ba` 已推送，在完整CI通过后于12:46上线，实际停服约21秒。生产库已增量迁移至0032；本地日常业务库未执行迁移。详见[上线记录](report-forfeits-production-verification-20261012.md)。
 
 ## 规则
 

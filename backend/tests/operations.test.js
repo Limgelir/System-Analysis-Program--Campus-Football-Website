@@ -22,14 +22,14 @@ test('初始化/恢复仅允许Linux本机root显式socket维护，运行账户�
 
 test('生产入口拒绝配置注入，证书签发前不开放登录，别名固定跳转主站', () => {
   const config = render();
-  assert.match(config, /server_name ref\.tongjifa\.com;/);
-  assert.match(config, /return 308 https:\/\/referee\.tongjifa\.com\$request_uri/);
+  assert.match(config, /server_name ref\.example\.org;/);
+  assert.match(config, /return 308 https:\/\/referee\.example\.org\$request_uri/);
   assert.match(config, /proxy_set_header X-Forwarded-For \$remote_addr/);
   const initial = render({}, 'bootstrap');
   assert.doesNotMatch(initial, /ssl_certificate|proxy_pass/);
   assert.equal((initial.match(/return 503/g) || []).length, 3);
   assert.doesNotMatch(config.split('server {')[0], /\$request_uri|\$args|\$http_authorization|\$http_cookie/);
-  for (const options of [{ refereeDomain: 'x; include y' }, { refereeAliases: ['player.tongjifa.com'] }, { httpsPort: 80 }, { logRoot: '/tmp/$secret' }]) assert.throws(() => render(options));
+  for (const options of [{ refereeDomain: 'x; include y' }, { refereeAliases: ['player.example.org'] }, { httpsPort: 80 }, { logRoot: '/tmp/$secret' }]) assert.throws(() => render(options));
 });
 
 test('备份校验发现损坏、缺失和额外文件；清理仅处理过期受管备份且至少留两份', async t => {

@@ -4,6 +4,9 @@
   "description": "校园足球裁判执裁管理系统后端",
   "main": "server.js",
   "scripts": {
+    "preview:competition-roster-export": "node scripts/previewCompetitionRosterExport.js",
+    "test:competition-roster-export": "node scripts/runApiIntegrationTests.js --competition-roster-export",
+    "test:e2e:competition-roster-export": "node scripts/runE2ETests.js --competition-roster-export",
     "preview:assignment-export": "node scripts/previewAssignmentExport.js",
     "test:assignment-export": "node scripts/runApiIntegrationTests.js --assignment-export",
     "test:e2e:assignment-export": "node scripts/runE2ETests.js --assignment-export",
@@ -90,12 +93,13 @@
     "express-rate-limit": "^8.7.0",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.0",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "mysql2": "^3.24.3",
-    "nodemailer": "10.0.10",
+    "nodemailer": "10.1.4",
+    "write-excel-file": "4.1.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "overrides": {
-    "qs": "6.16.0"
+    "qs": "6.16.1"
   }
 }

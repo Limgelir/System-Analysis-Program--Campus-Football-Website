@@ -18,17 +18,17 @@
       <RefereeCompetitionTeams v-if="selectedGroup.competition_id" :key="selectedKey" :competition-id="selectedGroup.competition_id" @ready="membershipReady=$event" />
       <article v-for="item in selectedGroup.items" :key="item.id" :data-schedule-id="item.id">
         <div class="match-head"><h2>{{ item.team_a_name_snapshot }} vs {{ item.team_b_name_snapshot }}</h2><strong>比赛时间：{{ displayMatchTime(item.match_time, item.match_end_time) }}</strong></div>
-        <p>{{ item.match_date }} · {{ item.match_type }} · 场序 {{ item.field_order }} · {{ venueText(item) }} · {{item.futsal?'五人制裁判安排':'普通裁判安排'}}</p>
+        <p>{{ item.postponement_status==='pending'?'延期待安排':item.match_date }}{{ item.postponement_status==='rescheduled'?'（补赛）':'' }} · {{ item.match_type }} · 场序 {{ item.field_order }} · {{ venueText(item) }} · {{item.futsal?'五人制裁判安排':'普通裁判安排'}}</p>
         <p class="muted">{{ item.season_name }}</p>
-        <p><span class="badge">{{ item.signup_status==='active'?'已报名':item.signup_status==='withdrawn'?'已撤回':'未报名' }}</span><span v-if="item.assigned_role" class="badge">已选派：{{ roleText(item.assigned_role) }}</span></p>
-        <p v-if="item.venue_changed" class="notice">比赛场地已变化，请核对当前场地后保存意向确认。</p>
-        <p v-if="item.time_changed" class="notice">比赛时间已变更。上次报名时为 {{ item.match_date_snapshot }} {{ item.match_time_snapshot }}，请核对当前时间，再保存意向确认。</p>
+        <p><span class="badge">{{ item.signup_status==='active'?'已报名':item.signup_status==='postponed'?'原报名因延期失效':item.signup_status==='withdrawn'?'已撤回':'未报名' }}</span><span v-if="item.assigned_role" class="badge">已选派：{{ roleText(item.assigned_role) }}</span></p>
+        <p v-if="item.signup_status==='active' && item.venue_changed" class="notice">比赛场地已变化，请核对当前场地后保存意向确认。</p>
+        <p v-if="item.signup_status==='active' && item.time_changed" class="notice">比赛时间已变更。上次报名时为 {{ item.match_date_snapshot }} {{ item.match_time_snapshot }}，请核对当前时间，再保存意向确认。</p>
         <p v-if="item.signup_status==='active'">当前意向：{{ intentionText(item.intentions) }}</p>
         <p v-if="item.reason || closed(item)" class="notice">{{ closed(item)?'已开球，报名、修改和撤回已关闭':item.reason }}</p>
         <fieldset :disabled="loading||busy!==null || closed(item) || !(item.can_apply||item.can_change)"><legend>意向位置（可多选）</legend>
           <label v-for="intent in intentionsFor(item)" :key="intent.value"><input v-model="drafts[item.id]" type="checkbox" :value="intent.value">{{ intent.label }}</label>
         </fieldset>
-        <div class="actions"><button class="primary" :disabled="loading||busy!==null||closed(item)||!(item.can_apply||item.can_change)||!drafts[item.id]?.length||!membershipReady" @click="save(item,'save')">{{ busy===item.id?'提交中…':item.signup_status==='active'?'保存意向':item.signup_status==='withdrawn'?'重新报名':'提交报名' }}</button><button v-if="item.signup_status==='active'" :disabled="loading||busy!==null||closed(item)||!item.can_change" @click="save(item,'withdraw')">撤回报名</button></div>
+        <div class="actions"><button class="primary" :disabled="loading||busy!==null||closed(item)||!(item.can_apply||item.can_change)||!drafts[item.id]?.length||!membershipReady" @click="save(item,'save')">{{ busy===item.id?'提交中…':item.signup_status==='active'?'保存意向':item.signup_id?'重新报名':'提交报名' }}</button><button v-if="item.signup_status==='active'" :disabled="loading||busy!==null||closed(item)||!item.can_change" @click="save(item,'withdraw')">撤回报名</button></div>
       </article>
       </template>
       <div v-if="false" class="toolbar"><button :disabled="page<=1||loading||busy!==null" @click="changePage(-1)">上一页</button><span>{{ page }} / {{ pagination.total_pages }}</span><button :disabled="page>=pagination.total_pages||loading||busy!==null" @click="changePage(1)">下一页</button></div>

@@ -16,6 +16,7 @@
         <div v-if="error" class="error" role="alert">{{ error }}</div>
         <button class="primary full" :disabled="busy">{{ busy ? '请稍候…' : registering ? '注册账号' : '登录' }}</button>
       </form>
+      <RouterLink v-if="registering" to="/link-registration">换了学号？关联已有球员账号</RouterLink>
       <p class="auth-switch"><template v-if="registering">已有账号？<RouterLink to="/login">立即登录</RouterLink></template><template v-else>首次使用？<RouterLink to="/register">注册球员账号</RouterLink></template></p>
       <p v-if="!registering" class="field-help">忘记密码或学号被误用，请联系管理员核实处理。</p>
     </section>

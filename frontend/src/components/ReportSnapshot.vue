@@ -17,7 +17,7 @@
         <h5>进球（{{ snapshot.data.goals.length }} 条）</h5>
         <p v-for="goal in snapshot.data.goals" :key="goal.id">{{ goal.minute_label }}′ · {{ goal.player_name || `球员${goal.team_player_id}` }} · {{ ({normal:'普通进球',penalty:'点球',own_goal:'乌龙球'})[goal.goal_type] }} · 计入{{ teamName(goal.credited_team_id) }} · {{ goal.description || '无说明' }}</p>
         <h5>红黄牌（{{ snapshot.data.cards.length }} 条）</h5>
-        <p v-for="card in snapshot.data.cards" :key="card.id">{{ card.minute_label }}′ · {{ teamName(card.team_id) }} · {{ card.player_name || `球员${card.team_player_id}` }} · {{ card.card_type === 'second_yellow_red' ? '两黄变红' : card.card_type === 'red' ? '红牌' : '黄牌' }} · {{ card.description || '无说明' }}</p>
+        <p v-for="card in snapshot.data.cards" :key="card.id">{{ card.minute_label }}′ · {{ teamName(card.team_id) }} · {{ card.manager_key ? "领队 · " : "" }}{{ card.player_name || `球员${card.team_player_id}` }} · {{ card.card_type === 'second_yellow_red' ? '两黄变红' : card.card_type === 'red' ? '红牌' : '黄牌' }} · {{ card.description || '无说明' }}</p>
         <p>{{snapshot.match.futsal?'比赛记录单':'第四官员记录单'}}：{{ snapshot.data.fourth_official_image_path ? '有历史图片（可在下方查看）' : '无' }}</p>
       </template>
       <template v-else>

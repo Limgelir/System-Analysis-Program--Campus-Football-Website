@@ -7,7 +7,7 @@ async function clock(c) {
   const [[r]]=await c.query("SELECT DATE_FORMAT(UTC_TIMESTAMP()+INTERVAL 8 HOUR,'%Y-%m-%d %H:%i:%s') AS now");
   return r.now;
 }
-const select = `SELECT s.id,s.season_id,se.season_name,co.id competition_id,s.match_type,s.field_order,s.supervisor_required,s.fourth_required,s.futsal,s.match_date,TIME_FORMAT(s.match_time,'%H:%i') match_time,TIME_FORMAT(s.match_end_time,'%H:%i') match_end_time,
+const select = `SELECT s.id,s.season_id,se.season_name,co.id competition_id,s.match_type,s.field_order,s.supervisor_required,s.fourth_required,s.futsal,s.postponement_status,s.match_date,TIME_FORMAT(s.match_time,'%H:%i') match_time,TIME_FORMAT(s.match_end_time,'%H:%i') match_end_time,
   s.team_a_name_snapshot,s.team_b_name_snapshot,s.venue,s.venue_detail,s.schedule_revision,se.is_active,ps.ended_at,
   r.is_active referee_active,rs.status registration_status,ms.id signup_id,ms.status signup_status,ms.intentions,ms.revision signup_revision,
   ms.venue_snapshot,ms.venue_detail_snapshot,ms.match_date_snapshot,TIME_FORMAT(ms.match_time_snapshot,'%H:%i') match_time_snapshot,
@@ -61,6 +61,10 @@ async function mutate(refereeId,scheduleId,data) {
     await c.execute('SELECT id FROM referee WHERE id=? FOR SHARE',[refereeId]);
     await c.execute('SELECT id FROM referee_season_registrations WHERE referee_id=? AND season_id=? FOR SHARE',[refereeId,schedule.season_id]);
     const [[row]]=await c.execute(select+' WHERE s.id=?',[refereeId,scheduleId]);
+    if(data.action==='save'){
+      const [[previous]]=await c.execute("SELECT r.id FROM account_identity_links l JOIN referee_match_signups r ON r.referee_id=l.history_id AND r.schedule_id=? AND r.status='active' WHERE l.role='referee' AND l.primary_id=? LIMIT 1",[scheduleId,refereeId]);
+      if(previous)throw createBusinessError('本场已有历史身份的报名，请先切换历史身份撤回再用新号报名',{statusCode:409});
+    }
     const now=await clock(c),permission=availability(row,now);
     if (!(data.action==='withdraw'?permission.can_change:permission.can_change||permission.can_apply)) throw createBusinessError(permission.reason||'当前没有可撤回的报名',{code:'SIGNUP_UNAVAILABLE'});
     checkScheduleRevision(data.schedule_revision,schedule.schedule_revision);
@@ -75,18 +79,18 @@ async function mutate(refereeId,scheduleId,data) {
     if(existing) await c.execute('UPDATE referee_match_signups SET status=?,intentions=?,revision=?,match_date_snapshot=?,match_time_snapshot=?,venue_snapshot=?,venue_detail_snapshot=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?',[status,JSON.stringify(choices),revision,snapshot.match_date_snapshot,snapshot.match_time_snapshot,schedule.venue,schedule.venue_detail,id]);
     else {const [insert]=await c.execute(`INSERT INTO referee_match_signups (schedule_id,referee_id,status,intentions,revision,match_date_snapshot,match_time_snapshot,venue_snapshot,venue_detail_snapshot,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,[scheduleId,refereeId,status,JSON.stringify(choices),revision,snapshot.match_date_snapshot,snapshot.match_time_snapshot,schedule.venue,schedule.venue_detail]);id=insert.insertId;}
     const before=existing?{venue_snapshot:existing.venue_snapshot,venue_detail_snapshot:existing.venue_detail_snapshot,status:existing.status,intentions:json(existing.intentions),revision:existing.revision,match_date_snapshot:existing.match_date_snapshot,match_time_snapshot:readMatchTime(existing.match_time_snapshot)}:null;
-    await c.execute(`INSERT INTO referee_match_signup_events (signup_id,revision,operation,before_snapshot,after_snapshot,created_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP(3))`,[id,revision,data.action==='withdraw'?'withdraw':!existing?'signup':existing.status==='withdrawn'?'reapply':'update',before?JSON.stringify(before):null,JSON.stringify({...snapshot,revision})]);
+    await c.execute(`INSERT INTO referee_match_signup_events (signup_id,revision,operation,before_snapshot,after_snapshot,created_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP(3))`,[id,revision,data.action==='withdraw'?'withdraw':!existing?'signup':existing.status!=='active'?'reapply':'update',before?JSON.stringify(before):null,JSON.stringify({...snapshot,revision})]);
     const [[saved]]=await c.execute(select+' WHERE s.id=?',[refereeId,scheduleId]);
     await c.commit();return present(saved,now);
   } catch(e) {await c.rollback();throw e;} finally {c.release();}
 }
-const validCount = `(SELECT COUNT(*) FROM referee_match_signups ms JOIN referee r ON r.id=ms.referee_id JOIN referee_season_registrations rs ON rs.referee_id=r.id AND rs.season_id=s.season_id WHERE ms.schedule_id=s.id AND ms.status='active' AND r.is_active=1 AND rs.status='approved')`;
+const validCount = `(SELECT COUNT(*) FROM referee_match_signups ms JOIN referee r ON r.id=ms.referee_id JOIN referee_season_registrations rs ON rs.referee_id=r.id AND rs.season_id=s.season_id WHERE ms.schedule_id=s.id AND ms.status='active' AND r.is_active=1 AND rs.status='approved' AND NOT EXISTS(SELECT 1 FROM account_identity_links l WHERE l.role='referee' AND l.history_id=r.id))`;
 async function adminList(scheduleId,options={}) {
   const {page,pageSize}=pagination(options);
   const [[s]]=await pool.execute('SELECT id,match_date,match_time,venue,venue_detail FROM match_schedules WHERE id=?',[scheduleId]);
   if(!s) throw createBusinessError('比赛不存在',{statusCode:404});
   const [[count]]=await pool.execute('SELECT COUNT(*) total FROM referee_match_signups WHERE schedule_id=?',[scheduleId]);
-  const [rows]=await pool.query(`SELECT ms.*,r.student_id,COALESCE(rs.name_snapshot,r.name) name,r.is_active referee_active,rs.status registration_status,
+  const [rows]=await pool.query(`SELECT ms.*,r.student_id,COALESCE(rs.name_snapshot,r.name) name,(r.is_active AND NOT EXISTS(SELECT 1 FROM account_identity_links l WHERE l.role='referee' AND l.history_id=r.id)) referee_active,rs.status registration_status,
     (SELECT GROUP_CONCAT(oa.role ORDER BY oa.id) FROM match_official_assignments oa WHERE oa.schedule_id=s.id AND oa.source_type='system' AND oa.referee_id=r.id) assigned_role FROM referee_match_signups ms JOIN match_schedules s ON s.id=ms.schedule_id JOIN referee r ON r.id=ms.referee_id
     LEFT JOIN referee_season_registrations rs ON rs.referee_id=r.id AND rs.season_id=s.season_id
     WHERE s.id=? ORDER BY (ms.status='active' AND r.is_active=1 AND rs.status='approved') DESC,ms.id LIMIT ? OFFSET ?`,[scheduleId,pageSize,(page-1)*pageSize]);
@@ -97,6 +101,21 @@ async function history(scheduleId,signupId) {
   return items.map(r=>({...r,before_snapshot:json(r.before_snapshot),after_snapshot:json(r.after_snapshot)}));
 }
 module.exports={list,mutate,adminList,history,validCount};
+
+module.exports.invalidateForPostponement = async function(c,scheduleId) {
+  const [rows] = await c.execute("SELECT * FROM referee_match_signups WHERE schedule_id=? AND status='active' ORDER BY id FOR UPDATE",[scheduleId]);
+  for (const row of rows) {
+    const before = {status:row.status,intentions:json(row.intentions),revision:row.revision,
+      match_date_snapshot:row.match_date_snapshot,match_time_snapshot:readMatchTime(row.match_time_snapshot),
+      venue_snapshot:row.venue_snapshot,venue_detail_snapshot:row.venue_detail_snapshot};
+    const after = {...before,status:'postponed',revision:Number(row.revision)+1};
+    await c.execute("UPDATE referee_match_signups SET status='postponed',revision=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?",[after.revision,row.id]);
+    await c.execute(`INSERT INTO referee_match_signup_events
+      (signup_id,revision,operation,before_snapshot,after_snapshot,created_at) VALUES (?,?,'postpone',?,?,UTC_TIMESTAMP(3))`,
+    [row.id,after.revision,JSON.stringify(before),JSON.stringify(after)]);
+  }
+  return rows.length;
+};
 
 // 调用方持有赛程行锁；报名与安排类型在同一事务中更新，历史追加保存。
 module.exports.reconcileFormat=async function(c,scheduleId,beforeSchedule,afterSchedule){

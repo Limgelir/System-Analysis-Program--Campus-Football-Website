@@ -16,7 +16,7 @@ test('选派调整、历史交接和时间重合提醒 API',async t=>{
     const schedule=/^\/api\/schedule\/(\d+)(?:\/assign-referees)?$/.exec(path);
     if(schedule&&method==='PUT'&&!Object.hasOwn(body,'schedule_revision')){const r=await fetch(base+'/api/schedule/'+schedule[1],{headers});if(r.ok)body={...body,schedule_revision:(await r.json()).data.schedule_revision};}
     if(path==='/api/schedule'&&method==='POST')body={venue:'樱花人草',...body};
-    if(body!==undefined){headers.set('Content-Type','application/json');body=JSON.stringify(body);}
+    if(body!==undefined && !(body instanceof FormData)){headers.set('Content-Type','application/json');body=JSON.stringify(body);}
     const r=await fetch(base+path,{method,headers,body});const text=await r.text();let data;try{data=JSON.parse(text)}catch{data=text}return {status:r.status,data};
   }
   const expectStatus=(r,n,label)=>assert.equal(r.status,n,`${label}: ${JSON.stringify(r.data)}`);

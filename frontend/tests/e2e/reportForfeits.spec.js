@@ -64,7 +64,7 @@ test('裁判弃权报告在桌面和手机可填写、保存回显、提交并�
   await side.selectOption('both')
   await expect(page.getByLabel('主队判定比分')).toHaveValue('')
   await page.getByRole('button', { name: '保存裁判员区', exact: true }).click()
-  await expect(page.locator('.report-notice')).toContainText('请填写双方弃权判定比分')
+  await page.getByRole('alertdialog').filter({hasText:'请填写双方弃权判定比分'}).getByRole('button',{name:'知道了'}).click()
   await page.getByLabel('主队判定比分').fill('0')
   await page.getByLabel('客队判定比分').fill('0')
   await page.getByRole('button', { name: '保存裁判员区', exact: true }).click()

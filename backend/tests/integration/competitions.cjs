@@ -97,6 +97,62 @@ module.exports=async({t,pool,state,request,expectStatus})=>{
     await call(`/api/competitions/${comp.id}/discipline/adjust`,{key:p.key,remaining:1,reason:'过期操作'},'POST',409,admin,{'If-Match':String(data.revision)});
     data=await summary();assert.equal(playerOf(data).yellow,0);assert.equal(playerOf(data).red,0);assert.equal(data.operations.at(-1).operation,'adjust');
   });
+  await t.test('非球员领队、双图正式报告和纪律表格在同一赛事生效，失败整体回滚',async()=>{
+    const [person]=await pool.execute("INSERT INTO player_accounts(student_id,name,college,password_hash) SELECT 'DISC-MGR','领队甲',college,password_hash FROM player_accounts WHERE id=?",[playerId]);
+    await pool.execute('UPDATE team SET manager_player_id=? WHERE id=?',[person.insertId,home.id]);
+    const m=await match('领队',-5);
+    const base='/api/report/admin/schedule/'+m.id;
+    const detail=()=>call('/api/report/schedule/'+m.id);
+    const matchRoster=(await detail()).match_rosters.find(r=>r.team_id===home.id);
+    assert.equal(matchRoster.manager.player_name,'领队甲');
+    const key=matchRoster.manager.key;
+    const cards=[{manager_key:key,team_id:home.id,minute_base:22,card_type:'red'}];
+    const png=require('node:fs').readFileSync(require.resolve('../fixtures/team-auto-review-academic.png'));
+    const bundle=(entries,images,keep=[])=>{
+      const body=new FormData();body.append('payload',JSON.stringify({report:{home_score:0,away_score:0,cards:entries,goals:[]},keep}));
+      for(const data of images)body.append('images',new Blob([data],{type:'image/png'}),'sheet.png');
+      return body;
+    };
+    await call(base+'/main-bundle/submit',bundle(cards,[png,Buffer.from('invalid')]),'POST',400);
+    await call(base+'/main-bundle/submit',bundle([{...cards[0],team_id:away.id}],[png]),'POST',400);
+    assert.equal((await detail()).sections.main.revision,0);
+    const submitted=await call(base+'/main-bundle/submit',bundle(cards,[png,png]),'POST');
+    assert.equal(submitted.sections.main.revision,1);assert.equal(submitted.report.main_report_status,'submitted');
+    assert.equal(submitted.report.fourth_official_image_paths.length,2);assert.equal(submitted.cards[0].player_name,'领队甲');
+    const images='/api/files/report/'+m.id;
+    for(const i of [0,1])assert.deepEqual((await request(images+'/fourth-official-image?index='+i,{token:admin,binary:true})).data,png);
+    const revision=new FormData();revision.append('payload',JSON.stringify({keep:[1],reason:'保留第二张记录单'}));
+    const revised=await call(base+'/main-bundle/revise-images',revision,'POST');
+    assert.deepEqual(revised.report.fourth_official_image_paths,submitted.report.fourth_official_image_paths.slice(1));
+    const history=await call('/api/report/schedule/'+m.id+'/history/main');
+    const firstSubmit=history.items.find(e=>e.revision===1);
+    assert.deepEqual((await request(images+'/history/'+firstSubmit.id+'/after/image?index=1',{token:admin,binary:true})).data,png);
+
+    const api='/api/competitions/'+comp.id+'/discipline/';
+    let data=await summary();
+    const leader=()=>data.groups.find(g=>g.id===home.id).players.find(p=>p.key===key);
+    assert.equal(leader().is_manager,true);assert.equal(leader().red,1);assert.equal(leader().remaining,1);
+    const version=()=>({'If-Match':String(data.revision)});
+    for(const [mode,n,want] of [['增加',2,2],['减少',1,1],['设为',0,0]]){
+      data=await call(api+'edit',{key,mode,yellow:n,reason:'领队核对'},'POST',200,admin,version());assert.equal(leader().yellow,want);
+    }
+    const XLSX=require('xlsx');
+    const template=require('node:path').resolve(__dirname,'../../../frontend/public/纪律调整导入模板.xlsx');
+    const batch=(rows)=>{
+      const book=XLSX.readFile(template),sheet=book.Sheets[book.SheetNames[0]];
+      XLSX.utils.sheet_add_aoa(sheet,rows,{origin:'A2'});
+      const body=new FormData();body.append('file',new Blob([XLSX.write(book,{type:'buffer',bookType:'xlsx'})]),'纪律调整.xlsx');return body;
+    };
+    const row=(name,role,mode,yellow,red,remaining)=>[home.team_name,role,name,'',mode,yellow,red,remaining,'纪律组复核'];
+    const old=data.revision;
+    await call(api+'import',batch([row('领队甲','领队','设为',4,0,2),row('不存在','球员','设为',1,null,null)]),'POST',400,admin,version());
+    data=await summary();assert.equal(data.revision,old);assert.equal(leader().yellow,0);
+    data=await call(api+'import',batch([row('领队甲','领队','设为',4,0,2),row('纪律球员','球员','增加',1,null,null)]),'POST',200,admin,version());
+    assert.deepEqual([leader().yellow,leader().red,leader().remaining],[4,0,2]);
+    data=await call(api+'import',batch([row('领队甲','领队','减少',1,null,1)]),'POST',200,admin,version());
+    assert.deepEqual([leader().yellow,leader().remaining],[3,1]);
+    await call(api+'edit',{key,mode:'设为',remaining:0,reason:'旧版本'},'POST',409,admin,{'If-Match':String(old)});
+  });
   await t.test('赛事清零解除全部停赛、保留历史；旧比赛修订和补报不复活处罚',async()=>{
     const r=await match('CLEAR',-10);await report(r.id,[card('red')]);const delayed=await match('LATE',-9);let data=await summary();assert.equal(playerOf(data).remaining,1);
     await call(`/api/competitions/${comp.id}/discipline/reset`,{reason:'小组赛结束',confirm_name:'错误赛事'},'POST',400,admin,{'If-Match':String(data.revision)});

@@ -49,7 +49,7 @@ for (const mobile of [false, true]) test(`比赛日CSV导出、最新选派和�
   await expect(fourth).not.toBeChecked()
   await fourth.check()
   await page.route('**/assignment-board/export?*', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: '该赛事在这个比赛日暂无比赛，请刷新后重试' }) }))
-  await button.click(); await expect(day.getByRole('alert')).toContainText('暂无比赛')
+  await button.click(); await page.getByRole('alertdialog').filter({hasText:'暂无比赛'}).getByRole('button',{name:'知道了'}).click()
   await expect(button).toBeEnabled(); await page.unroute('**/assignment-board/export?*')
   expect(await downloadRows()).toHaveLength(4); await expect(day.getByRole('alert')).toHaveCount(0)
   await button.scrollIntoViewIfNeeded()
@@ -60,4 +60,39 @@ for (const mobile of [false, true]) test(`比赛日CSV导出、最新选派和�
   await expect(day.locator('.assignment')).toHaveCount(2)
   expect((await downloadRows()).map(r => r['场序'])).toEqual(['A01', 'A02', 'A03', 'A04'])
   expect(errors).toEqual([])
+})
+
+test('从选派页导出全部赛事及单项执法统计，读取实际下载的两个工作表', async ({page}, info) => {
+  const c=await connection()
+  try { await require('../../../backend/scripts/seedAssignmentExport').confirmStatisticsFixture(c,fixture) }
+  finally { await c.end() }
+  await page.goto('/admin-login')
+  await page.getByPlaceholder('请输入用户名').fill('e2e-admin')
+  await page.getByPlaceholder('请输入密码',{exact:true}).fill(process.env.E2E_PASSWORD)
+  await page.getByRole('button',{name:'登录',exact:true}).click()
+  await expect(page).toHaveURL(/admin-dashboard$/)
+  await page.goto('/admin-assignments')
+  const scope=page.getByLabel('导出赛事')
+  const button=page.getByRole('button',{name:'导出执法统计 Excel'})
+  async function readDownload(type) {
+    const event=page.waitForEvent('download')
+    await button.click()
+    const file=await event
+    expect(file.suggestedFilename()).toContain(type+'.xlsx')
+    const saved=info.outputPath(type+'.xlsx')
+    await file.saveAs(saved)
+    const book=xlsx.read(await readFile(saved))
+    expect(book.SheetNames).toEqual(['场次明细','裁判执法统计'])
+    return book.SheetNames.map(name=>xlsx.utils.sheet_to_json(book.Sheets[name],{range:5}))
+  }
+  const [all,totals]=await readDownload('全部赛事')
+  expect(all.map(m=>m['场序']).sort()).toEqual(['A01','A02','A04','B01'])
+  expect(totals.reduce((n,r)=>n+r['赛事小计'],0)).toBe(11)
+  await page.setViewportSize({width:390,height:844})
+  await scope.selectOption('足协杯')
+  const [cup,people]=await readDownload('足协杯')
+  expect(cup.map(m=>m['场序'])).toEqual(['B01'])
+  expect(people).toHaveLength(1)
+  expect(people[0]).toMatchObject({'执法总次数':2,'主裁判':1,'裁判监督':1})
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy()
 })

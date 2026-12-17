@@ -2,8 +2,7 @@ const { parseJson } = require('../utils/reportHistory');
 const w = require('../utils/playerWorkflow');
 
 // 只保存公开比赛字段。永久身份由历史名单行取得，绝不按学号或姓名重新匹配。
-async function publish(c, reportId, historyRow) {
-  const snapshot = parseJson(historyRow.after_snapshot), data = snapshot.data;
+async function publicResult(c, data) {
   const goals = [];
   for (const g of data.goals || []) {
     const [[p]] = await c.execute('SELECT player_account_id,import_person_id FROM team_player WHERE id=?', [g.team_player_id]);
@@ -14,6 +13,10 @@ async function publish(c, reportId, historyRow) {
     home_penalty_score: data.home_penalty_score, away_penalty_score: data.away_penalty_score, goals };
   // 旧普通比赛的公开快照结构保持兼容。
   if (data.forfeit_side && data.forfeit_side !== 'none') result.forfeit_side = data.forfeit_side;
+  return result;
+}
+async function publish(c, reportId, historyRow) {
+  const result=await publicResult(c,parseJson(historyRow.after_snapshot).data);
   await c.execute(`INSERT INTO match_publications (report_id,source_history_id,version_no,result_snapshot,published_at)
     VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE source_history_id=VALUES(source_history_id),version_no=VALUES(version_no),result_snapshot=VALUES(result_snapshot),published_at=VALUES(published_at)`,
   [reportId,historyRow.id,historyRow.version_no,JSON.stringify(result),w.chinaSql()]);
@@ -24,4 +27,4 @@ async function afterWrite(c, reportId, operation, adminAction) {
   await publish(c,reportId,row);
   await require('./disciplineService').afterReport(c,reportId);
 }
-module.exports={publish,afterWrite};
+module.exports={publish,afterWrite,publicResult};

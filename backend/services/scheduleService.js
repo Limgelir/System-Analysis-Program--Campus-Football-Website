@@ -16,6 +16,7 @@ const { readMatchTime } = require('../utils/matchTime');
 const SCHEDULE_CONTRACT_VERSION = 'schedule-signup-v1';
 const {checkScheduleRevision}=require('../utils/matchSignup');
 const signupService=require('./matchSignupService');
+const completion = require('../utils/matchCompletion');
 const deletion=require('../utils/scheduleDeletion');
 
 const ROLE_NAME_SNAPSHOT_FIELDS = Object.freeze({
@@ -227,6 +228,9 @@ function normalizeScheduleRecord(record = {}) {
     officials: record.officials || [],
     ...Object.fromEntries(officials.ROLES.flatMap(role => [[`${role.field}_selection`, record[`${role.field}_selection`] || null], [`${role.code}_source_type`, record[`${role.code}_source_type`] || null]])),
     id: toNullableInt(record.id),
+    completion: completion.describe(record),
+    edition_stage: record.edition_stage || null,
+    postponement_status: record.postponement_status || 'scheduled',
     schedule_revision: Number(record.schedule_revision||0),
     signup_count: Number(record.signup_count||0),
     venue: record.venue||null, venue_detail:record.venue_detail||null,
@@ -401,6 +405,7 @@ function buildScheduleDetailRecord(record = {}) {
     away_score: toNullableInt(record.away_score) || 0,
     home_penalty_score: toNullableInt(record.home_penalty_score) || 0,
     away_penalty_score: toNullableInt(record.away_penalty_score) || 0,
+    fourth_official_image_paths: require('../utils/reportUpload').reportImagePaths(record),
     fourth_official_image_path: toNullableString(record.fourth_official_image_path),
     created_at: record.report_created_at || null,
     updated_at: record.report_updated_at || null
@@ -540,7 +545,7 @@ class ScheduleService {
         phase3_seal: '阶段 3-3.4 起，赛程已成为唯一新增业务入口；AdminSchedule.vue 不再调 getAvailableSchedules，旧 match 路径不再承接新的真实写入',
         report_placeholder: '创建赛程后依赖 match_schedules -> match_reports 触发器自动生成空报告',
         match_count: '阶段 3-0.4 起不再读取旧 matches 表；为兼容旧前端，match_count 字段暂时保留并固定为 null',
-        delete_rule: '仅开球前允许删除；报名、选派、报告及关联结果一起删除；时间待定先补齐；到达开球时间即禁止删除'
+        delete_rule: '管理员任何时候均可删除比赛；报名、选派、报告及关联结果一起删除，删除的比赛不计入任何统计'
       }
     };
   }
@@ -580,7 +585,7 @@ class ScheduleService {
   async getScheduleByIdForWrite(connection, scheduleId) {
     const [rows] = await connection.execute(
       `SELECT s.id,
-              s.season_id, s.schedule_revision, s.futsal, s.supervisor_required, s.fourth_required, s.venue, s.venue_detail,
+              s.season_id, s.schedule_revision, s.completion_confirmed_at, s.postponement_status, s.futsal, s.supervisor_required, s.fourth_required, s.venue, s.venue_detail,
               s.match_type,
               s.team_a_id,
               s.team_b_id,
@@ -653,6 +658,7 @@ class ScheduleService {
         WHERE rsr.season_id = ?
           AND rsr.status = 'approved'
           AND r.is_active = 1
+          AND NOT EXISTS (SELECT 1 FROM account_identity_links l WHERE l.role='referee' AND l.history_id=r.id)
           AND rsr.referee_id IN (${placeholders})`,
       [seasonId, ...refereeIds]
     );
@@ -704,9 +710,18 @@ class ScheduleService {
   }
 
   async ensureFieldOrderAvailable(connection, seasonId, matchType, fieldOrder, excludeScheduleId = null) {
+    const [[term]]=await connection.execute(`SELECT t.edition_id FROM edition_terms t JOIN season_competitions c ON c.id=t.competition_id
+      WHERE c.season_id=? AND c.league_type=? FOR SHARE`,[seasonId,matchType]);
+    if(term){
+      await connection.execute('SELECT id FROM competition_editions WHERE id=? FOR UPDATE',[term.edition_id]);
+      const [[occupied]]=await connection.execute(`SELECT m.id FROM edition_terms t JOIN season_competitions c ON c.id=t.competition_id
+        JOIN match_schedules m ON m.season_id=c.season_id AND m.match_type=c.league_type
+        WHERE t.edition_id=? AND m.season_id<>? AND m.field_order=? LIMIT 1 FOR SHARE`,[term.edition_id,seasonId,fieldOrder]);
+      if(occupied)throw createBusinessError('本届其他学期已使用该场序，请更换场序',{statusCode:409,code:'EDITION_ORDER_OCCUPIED'});
+    }
     const params = [seasonId, matchType, fieldOrder];
     let query = `
-      SELECT id
+      SELECT id, postponement_status
       FROM match_schedules
       WHERE season_id = ?
         AND match_type = ?
@@ -722,6 +737,7 @@ class ScheduleService {
 
     const [rows] = await connection.execute(query, params);
     if (rows.length > 0) {
+      if (rows[0].postponement_status !== 'scheduled') throw createBusinessError(`场序 ${fieldOrder} 已有延期记录，请在原场次 #${rows[0].id} 安排或编辑补赛`, {code:'FIELD_ORDER_CONFLICT'});
       throw createBusinessError('当前启用赛季内同一比赛类型场序已存在，请更换场序后重试', {
         code: 'FIELD_ORDER_CONFLICT'
       });
@@ -735,7 +751,7 @@ class ScheduleService {
       requireActiveSeason = true
     } = options;
 
-    const payload = validateScheduleMutationPayload(data, { allowUnknownTime: options.allowUnknownTime === true, allowUnknownVenue:options.allowUnknownVenue === true });
+    const payload = validateScheduleMutationPayload(data, { allowUnknownTime: options.allowUnknownTime === true, allowUnknownVenue:options.allowUnknownVenue === true, allowPendingDate:options.allowPendingDate === true });
 
     let targetSeason = null;
     if (seasonId !== null && seasonId !== undefined) {
@@ -866,17 +882,19 @@ class ScheduleService {
   }
 
   validateLockedScheduleChanges(existingSchedule = {}, payload = {}) {
-    if (!this.isReportStarted(existingSchedule)) {
-      return;
-    }
-
-    const coreChanged = (
+    const fixtureChanged = (
       toNullableString(existingSchedule.match_type) !== toNullableString(payload.match_type) ||
       toNullableInt(existingSchedule.team_a_id) !== toNullableInt(payload.team_a_id) ||
       toNullableInt(existingSchedule.team_b_id) !== toNullableInt(payload.team_b_id) ||
       String(existingSchedule.match_date || '').slice(0, 10) !== String(payload.match_date || '').slice(0, 10) ||
       readMatchTime(existingSchedule.match_time) !== readMatchTime(payload.match_time) ||
-      readMatchTime(existingSchedule.match_end_time) !== readMatchTime(payload.match_end_time) ||
+      readMatchTime(existingSchedule.match_end_time) !== readMatchTime(payload.match_end_time)
+    );
+    if (fixtureChanged && existingSchedule.completion_confirmed_at) {
+      throw createBusinessError('本场已人工确认完赛，请先撤销完赛确认再修改赛事、对阵或时间', {statusCode:409,code:'MATCH_COMPLETION_LOCKED'});
+    }
+    if (!this.isReportStarted(existingSchedule)) return;
+    const coreChanged = (fixtureChanged ||
       existingSchedule.venue !== payload.venue || existingSchedule.venue_detail !== payload.venue_detail ||
       toNullableString(existingSchedule.field_order) !== toNullableString(payload.field_order)
     );
@@ -903,6 +921,7 @@ class ScheduleService {
         });
       }
 
+      if (existingSchedule.postponement_status === 'pending') throw createBusinessError('延期时间待定，确定补赛时间后再选派裁判', {statusCode:409});
       if (!Object.hasOwn(data,'futsal') && !Object.hasOwn(data,'supervisor_required') && !Object.hasOwn(data,'fourth_required') && !SCHEDULE_ROLE_FIELDS.some(field => Object.hasOwn(data, field))) throw createBusinessError('至少提供一个裁判角色字段进行选派');
       checkScheduleRevision(data.schedule_revision,existingSchedule.schedule_revision);
       const prepared = await officials.prepare(connection, existingSchedule.season_id, existingSchedule, data);
@@ -1017,8 +1036,8 @@ class ScheduleService {
   }
 
   // 单场与批量导入共用全部业务校验，事务由调用方统一提交。
-  async createScheduleInTransaction(connection, data) {
-      const { payload, activeSeason, teamMap } = await this.validateScheduleWritePayload(connection, data);
+  async createScheduleInTransaction(connection, data, options = {}) {
+      const { payload, activeSeason, teamMap } = await this.validateScheduleWritePayload(connection, data, options);
       const teamA = teamMap.get(payload.team_a_id);
       const teamB = teamMap.get(payload.team_b_id);
 
@@ -1107,7 +1126,7 @@ class ScheduleService {
 
     const [schedules] = await connection.execute(
       `SELECT
-         s.*, ${signupService.validCount} AS signup_count,
+         s.*, ${completion.columns}, ${signupService.validCount} AS signup_count,
          DATE_FORMAT(UTC_TIMESTAMP()+INTERVAL 8 HOUR,'%Y-%m-%d %H:%i:%s') AS delete_checked_at,
          se.season_code,
          se.season_name,
@@ -1130,6 +1149,7 @@ class ScheduleService {
        FROM match_schedules s
        INNER JOIN seasons se ON se.id = s.season_id
        LEFT JOIN match_reports mr ON mr.schedule_id = s.id
+       ${completion.joins}
        LEFT JOIN referee main_ref ON main_ref.id = s.main_referee_id
        LEFT JOIN referee assistant1_ref ON assistant1_ref.id = s.assistant1_id
        LEFT JOIN referee assistant2_ref ON assistant2_ref.id = s.assistant2_id
@@ -1148,7 +1168,7 @@ class ScheduleService {
   async queryScheduleDetail(connection, scheduleId) {
     const [rows] = await connection.execute(
       `SELECT
-         s.*, ${signupService.validCount} AS signup_count,
+         s.*, ${completion.columns}, ${signupService.validCount} AS signup_count,
          DATE_FORMAT(UTC_TIMESTAMP()+INTERVAL 8 HOUR,'%Y-%m-%d %H:%i:%s') AS delete_checked_at,
          se.season_code,
          se.season_name,
@@ -1164,7 +1184,7 @@ class ScheduleService {
          mr.away_score,
          mr.home_penalty_score,
          mr.away_penalty_score,
-         mr.fourth_official_image_path,
+         mr.fourth_official_image_path, mr.fourth_official_image_paths,
          mr.main_report_started_at,
          mr.supervisor_review_started_at,
          mr.main_report_status AS report_main_status,
@@ -1184,6 +1204,7 @@ class ScheduleService {
        LEFT JOIN team team_a ON team_a.id = s.team_a_id AND team_a.season_id = s.season_id
        LEFT JOIN team team_b ON team_b.id = s.team_b_id AND team_b.season_id = s.season_id
        LEFT JOIN match_reports mr ON mr.schedule_id = s.id
+       ${completion.joins}
        LEFT JOIN referee main_ref ON main_ref.id = s.main_referee_id
        LEFT JOIN referee assistant1_ref ON assistant1_ref.id = s.assistant1_id
        LEFT JOIN referee assistant2_ref ON assistant2_ref.id = s.assistant2_id
@@ -1206,7 +1227,7 @@ class ScheduleService {
       await connection.beginTransaction();
       const context = await resolveSeasonScope(connection, options.seasonId);
       const {where,params}=require('../utils/scheduleFilters').filters(options,context.selected_season?.id||0);
-      const [[count]]=await connection.execute(`SELECT COUNT(*) total FROM match_schedules s LEFT JOIN match_reports mr ON mr.schedule_id=s.id ${where}`,params);
+      const [[count]]=await connection.execute(`SELECT COUNT(*) total FROM match_schedules s LEFT JOIN match_reports mr ON mr.schedule_id=s.id ${completion.joins} ${where}`,params);
       const [[seasonCount]]=await connection.execute('SELECT COUNT(*) total FROM match_schedules WHERE season_id=?',[context.selected_season?.id||0]);
       if(options.exporting)q.guardExport(Number(count.total));
       const schedules = await this.queryAdminSchedules(connection, {
@@ -1227,7 +1248,13 @@ class ScheduleService {
       const context=await resolveSeasonScope(c,seasonId);
       const {statuses}=require('../utils/scheduleFilters');
       const expressions=Object.entries(statuses).map(([key,value])=>`COALESCE(SUM(${value}),0) AS ${key}`).join(',');
-      const [[summary]]=await c.execute(`SELECT COUNT(*) total,${expressions} FROM match_schedules s LEFT JOIN match_reports mr ON mr.schedule_id=s.id WHERE s.season_id=?`,[context.selected_season?.id||0]);
+      const completionCounts = Object.entries(completion.filters).filter(([key]) => key !== 'confirmed')
+        .map(([key,expression]) => `COALESCE(SUM(${expression}),0) AS completion_${key}`).join(',');
+      const missingMain = require('./missingMainReports');
+      const [[summary]]=await c.execute(`SELECT COUNT(*) total,${expressions},${completionCounts},
+        COALESCE(SUM(${missingMain.overdue}),0) AS overdue_main
+        FROM match_schedules s LEFT JOIN match_reports mr ON mr.schedule_id=s.id
+        ${completion.joins} ${missingMain.assignmentJoin} WHERE s.season_id=?`,[context.selected_season?.id||0]);
       const items=await this.queryAdminSchedules(c,{seasonId:context.selected_season?.id,report_status:'attention',page_size:'10'});
       await c.commit();
       return {...context,summary,items};
@@ -1254,7 +1281,7 @@ class ScheduleService {
     try {
       const [rows] = await connection.execute(
         `SELECT
-           s.*, ${signupService.validCount} AS signup_count,
+           s.*, ${completion.columns}, ${signupService.validCount} AS signup_count,
          DATE_FORMAT(UTC_TIMESTAMP()+INTERVAL 8 HOUR,'%Y-%m-%d %H:%i:%s') AS delete_checked_at,
            se.season_code,
            se.season_name,
@@ -1302,6 +1329,7 @@ class ScheduleService {
          FROM match_schedules s
          INNER JOIN seasons se ON se.id = s.season_id
          LEFT JOIN match_reports mr ON mr.schedule_id = s.id
+         ${completion.joins}
          LEFT JOIN referee main_ref ON main_ref.id = s.main_referee_id
          LEFT JOIN referee assistant1_ref ON assistant1_ref.id = s.assistant1_id
          LEFT JOIN referee assistant2_ref ON assistant2_ref.id = s.assistant2_id
@@ -1414,10 +1442,8 @@ class ScheduleService {
       const [[competition]]=await connection.execute('SELECT id FROM season_competitions WHERE season_id=? AND league_type=? FOR UPDATE',[schedule.season_id,schedule.match_type]);
       const images=await deletion.clearReport(connection,state.report_id);
       await deletion.clearMatchSignups(connection,scheduleId);
-      // Recheck the database clock at the final delete, including time spent waiting on locks.
-      const [result]=await connection.execute('DELETE FROM match_schedules WHERE id=? AND TIMESTAMP(match_date,match_time)>UTC_TIMESTAMP()+INTERVAL 8 HOUR',[scheduleId]);
-      if (!result.affectedRows) throw createBusinessError('已到开球时间，不能删除比赛',{code:'SCHEDULE_KICKOFF_REACHED'});
-      // Future suspension projections also change when an unplayed fixture disappears.
+      await connection.execute('DELETE FROM match_schedules WHERE id=?',[scheduleId]);
+      // Removing either cards, served suspensions or future fixtures changes discipline replay.
       if (competition) await connection.execute('UPDATE season_competitions SET discipline_revision=discipline_revision+1 WHERE id=?',[competition.id]);
       await connection.commit();
       let attachmentCleanupPending=false;
@@ -1425,7 +1451,7 @@ class ScheduleService {
         attachmentCleanupPending=true;
         safeLog('赛程已删除，报告附件清理待重试:',error,'error');
       }
-      return {success:true,deleted_schedule_id:scheduleId,delete_rule:'before-kickoff-only',attachment_cleanup_pending:attachmentCleanupPending};
+      return {success:true,deleted_schedule_id:scheduleId,delete_rule:'admin-any-time',attachment_cleanup_pending:attachmentCleanupPending};
     } catch(error) {
       try {await connection.rollback();} catch(rollbackError) {safeLog('赛程删除回滚失败:',rollbackError,'error');}
       throw this.mapPersistenceError(error,'赛程删除失败');
@@ -1445,6 +1471,10 @@ class ScheduleService {
         });
       }
 
+      const pending = existingSchedule.postponement_status === 'pending';
+      if (pending && (data.match_date || data.match_time || data.match_end_time || SCHEDULE_ROLE_FIELDS.some(field => data[field]))) {
+        throw createBusinessError('确定时间请使用原场次的「安排补赛」，补排后才能选派裁判', {statusCode:409});
+      }
       const { payload, activeSeason, teamMap } = await this.validateScheduleWritePayload(connection, {
         ...data,
         futsal:Object.hasOwn(data,'futsal')?data.futsal:existingSchedule.futsal,
@@ -1455,6 +1485,7 @@ class ScheduleService {
         match_time: Object.hasOwn(data, 'match_time') ? data.match_time : readMatchTime(existingSchedule.match_time),
         ...(!Object.hasOwn(data, 'match_time') && !Object.hasOwn(data, 'match_end_time') ? { match_end_time: readMatchTime(existingSchedule.match_end_time) } : {})
       }, {
+        allowPendingDate: pending,
         allowUnknownTime: existingSchedule.match_time === null,
         allowUnknownVenue: existingSchedule.venue === null,
         scheduleId,
@@ -1465,6 +1496,7 @@ class ScheduleService {
       const prepared = await officials.prepare(connection, existingSchedule.season_id, existingSchedule, payload, { full: true });
       Object.assign(payload, prepared.fields);
       this.validateLockedScheduleChanges(existingSchedule, payload);
+      await require('./editionService').checkFixtureEdit(connection,existingSchedule,payload);
       checkScheduleRevision(data.schedule_revision,existingSchedule.schedule_revision);
       const nameSnapshots = prepared.snapshots;
       await officials.persist(connection, scheduleId, prepared, viewer);

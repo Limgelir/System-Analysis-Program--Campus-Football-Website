@@ -79,7 +79,7 @@ function runNodeTests(env) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      ['--test', process.argv.includes('--assignment-changes')?'tests/integration/assignmentChanges.test.js':process.argv.includes('--assignment-export')?'tests/integration/assignmentExport.test.js':process.argv.includes('--fourth-sheet')?'tests/integration/fourthOfficialSheet.test.js':process.argv.includes('--schedule-imports')?'tests/integration/scheduleImports.test.js':process.argv.includes('--futsal')?'tests/integration/futsal.test.js':process.argv.includes('--team-auto-review')?'tests/integration/teamAutoReview.test.js':process.argv.includes('--schedule-deletion')?'tests/integration/scheduleDeletion.test.js':process.argv.includes('--supervision')?'tests/integration/supervision.test.js':process.argv.includes('--imports')?'tests/integration/adminImports.test.js':process.argv.includes('--competitions')?'tests/integration/competitions.test.js':'tests/integration/api.test.js'],
+      ['--test', process.argv.includes('--competition-roster-export')?'tests/integration/competitionRosterExport.test.js':process.argv.includes('--assignment-changes')?'tests/integration/assignmentChanges.test.js':process.argv.includes('--assignment-export')?'tests/integration/assignmentExport.test.js':process.argv.includes('--fourth-sheet')?'tests/integration/fourthOfficialSheet.test.js':process.argv.includes('--schedule-imports')?'tests/integration/scheduleImports.test.js':process.argv.includes('--futsal')?'tests/integration/futsal.test.js':process.argv.includes('--team-auto-review')?'tests/integration/teamAutoReview.test.js':process.argv.includes('--schedule-deletion')?'tests/integration/scheduleDeletion.test.js':process.argv.includes('--supervision')?'tests/integration/supervision.test.js':process.argv.includes('--imports')?'tests/integration/adminImports.test.js':(process.argv.includes('--competitions')||process.argv.includes('--phase-four'))?'tests/integration/competitions.test.js':'tests/integration/api.test.js'],
       { cwd: BACKEND_ROOT, env, stdio: 'inherit' }
     );
     child.once('error', reject);
@@ -134,6 +134,7 @@ async function main() {
       TRUST_PROXY: 'false',
       UPLOAD_DIR: uploadRoot,
       REFWEB_INTEGRATION_TEST: '1',
+      REFWEB_PHASE_FOUR_ONLY:process.argv.includes('--phase-four')?'1':'0',
       API_RATE_LIMIT_MAX: '5000',
       REGISTRATION_RATE_LIMIT_MAX: '200',
       LOGIN_RATE_LIMIT_MAX: '200' // 隔离回归集中发出负面请求；不改变生产 IP 限流与持久化账号锁阈值。

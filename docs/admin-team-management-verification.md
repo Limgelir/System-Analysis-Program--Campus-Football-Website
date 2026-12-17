@@ -2,7 +2,7 @@
 
 2026-10-19 变更：管理员直接编辑改为豁免赛事自动审核及球员资格，保留名单基本规则；以下为原发布版本规则。本轮说明见[管理员编辑豁免验收](admin-team-exemption-local-verification-20261019.md)，用户已确认本地验收通过并授权发布。
 
-日期：2026-10-14。本记录描述本地隔离验收，使用本机随机数据库，不修改日常或线上数据。用户验收通过后已提交、推送并发布，详见 [生产发布记录](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/admin-team-management-production-verification-20261014.md)。
+日期：2026-10-14。本记录描述本地隔离验收，使用本机随机数据库，不修改日常或线上数据。用户验收通过后已提交、推送并发布，详见 [生产发布记录](admin-team-management-production-verification-20261014.md)。
 
 ## 已确认规则
 

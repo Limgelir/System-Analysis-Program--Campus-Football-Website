@@ -43,7 +43,7 @@ test('旧版空赛事不显示或阻塞保存，保存一项后各端只出现�
       await admin.goto('/admin-seasons');await admin.getByLabel('配置赛季').selectOption(seasonId)
       await admin.getByLabel('比赛类型',{exact:true}).selectOption(name==='四平足协杯'?name:'其它');if(name!=='四平足协杯')await admin.getByLabel('赛事名称',{exact:true}).fill(name)
       await admin.getByRole('button',{name:'添加赛事',exact:true}).click()
-      await admin.getByRole('button',{name:'保存球员报名设置'}).click();await expect(admin.locator('.field-error').first()).toBeVisible()
+      await admin.getByRole('button',{name:'保存球员报名设置'}).click();await expect(admin.locator('.field-error').first()).toBeVisible();await admin.getByRole('alertdialog').getByRole('button',{name:'知道了'}).click()
       for(const [field,n]of [['黄牌累计张数','3'],['黄牌停赛场数','2'],['红牌累计张数','1'],['红牌停赛场数','1']])await admin.getByLabel(name+field,{exact:true}).fill(n)
       await admin.getByRole('button',{name:'保存球员报名设置'}).click();await expect(admin.getByRole('status')).toContainText('已保存');await admin.reload()
       await expect(admin.locator('.competition-settings')).toHaveCount(expected.length);await expect(admin.getByLabel('大联赛黄牌累计张数',{exact:true})).toHaveCount(0)

@@ -62,3 +62,21 @@ test('修订撤销原停赛后，旧的人工延长不得成为没有来源的�
   e[0].payload.cards=[card('yellow')];let s=engine.replay(e,rules);assert.equal(s.players[0].remaining,0);assert.equal(s.warnings.length,1);
   e.push({operation:'adjust',payload:{key:card('yellow').key,origin:null,remaining:0},reason:'已核对撤销原处罚'});s=engine.replay(e,rules);assert.equal(s.warnings.length,0);assert.equal(s.players[0].yellow,1);
 });
+
+test('领队人工停赛无须原始牌，下一场按回执执行，回放不会重复扣减',()=>{
+  const person={key:'1:i9',team_id:1,player_name:'名单外领队',is_manager:true,jersey_number:null};
+  const e=[{id:3,operation:'edit',payload:{...person,kickoff:'2026-09-01 12:00',mode:'设为',amounts:{remaining:2},values:{remaining:2}}}];
+  append(e,2,[]);let s=engine.replay(e,rules);assert.equal(s.players[0].remaining,1);
+  assert.deepEqual(e[1].payload.served,[{key:person.key,origin:'edit:3'}]);
+  assert.equal(engine.project(s.players,[{id:8,team_a_id:1,kickoff:'2026-09-03 10:00'}])[0].suspensions[0].is_manager,true);
+  append(e,3,[]);s=engine.replay(e,rules);assert.equal(s.players[0].remaining,0);assert.equal(s.warnings.length,0);
+});
+test('报告修订后仍按人工增量累计，设为操作保留绝对值',()=>{
+  const e=[report(1,[card('yellow')])];
+  const values={yellow:2};
+  e.push({id:2,operation:'edit',payload:{...card('yellow'),mode:'增加',amounts:{yellow:1},values,kickoff:'2026-09-01 18:00'}});
+  assert.equal(engine.replay(e,rules).players[0].yellow,2);
+  e[0].payload.cards=[];
+  assert.equal(engine.replay(e,rules).players[0].yellow,1);
+  e[1].payload.mode='设为';assert.equal(engine.replay(e,rules).players[0].yellow,2);
+});

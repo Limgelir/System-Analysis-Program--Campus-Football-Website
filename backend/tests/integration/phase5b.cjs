@@ -110,7 +110,8 @@ module.exports = async function verifyPhase5b({ t, pool, state, request, expectS
     }
     expectStatus(await request(`/api/referee/${user.id}/profile`, { method: 'PUT', token: user.token, body: { grade: '一级' } }), 403, '原主资料接口仍锁定');
     const directory = await request('/api/referee/all', { token: user.token });
-    assert.ok(directory.data.data.every(row => !Object.hasOwn(row, 'shanghai_fa_registered')), '不向其他裁判公开足协资料');
+    assert.ok(directory.data.data.length);
+    for (const person of directory.data.data) assert.deepEqual(Object.keys(person).sort(), ['gender','id','name']);
     const [[active]] = await pool.query('SELECT id FROM seasons WHERE is_active = 1');
     if (active) await pool.execute('UPDATE seasons SET is_active = 0 WHERE id = ?', [active.id]);
     try {

@@ -425,6 +425,7 @@ class TeamService {
             jersey_number,
             COALESCE((SELECT a.name FROM player_accounts a JOIN seasons s ON s.id=? AND s.is_active=1 WHERE a.id=team_player.player_account_id), player_name) AS player_name,
             COALESCE((SELECT a.college FROM player_accounts a JOIN seasons s ON s.id=? AND s.is_active=1 WHERE a.id=team_player.player_account_id), JSON_UNQUOTE(JSON_EXTRACT(profile_snapshot,'$.college'))) AS college,
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(profile_snapshot,'$.gender')),'null') AS gender,
             player_account_id, is_goalkeeper,is_foreign,is_sports_training,is_football_specialty,
             CASE WHEN player_account_id IS NULL THEN is_captain ELSE player_account_id=(SELECT captain_player_id FROM team WHERE id=team_player.team_id) END AS is_captain,
             remark,
@@ -526,7 +527,8 @@ class TeamService {
             roster_batch_id,
             team_id,
             jersey_number,
-            player_name, player_account_id, is_captain, is_goalkeeper, is_foreign, is_sports_training, is_football_specialty,
+            player_name, NULLIF(JSON_UNQUOTE(JSON_EXTRACT(profile_snapshot,'$.gender')),'null') AS gender,
+            player_account_id, is_captain, is_goalkeeper, is_foreign, is_sports_training, is_football_specialty,
             remark,
             created_at
           FROM team_player

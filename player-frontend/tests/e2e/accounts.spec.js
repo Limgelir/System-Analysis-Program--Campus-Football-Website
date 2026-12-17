@@ -20,6 +20,16 @@ test.beforeAll(async ({ browser }) => {
 })
 test.afterAll(async () => { for (const c of contexts) await c.close() })
 test.afterEach(() => expect(errors).toEqual([]))
+test('裁判和球员登录均合并必填提示，关闭弹窗后可继续填写', async () => {
+  for (const [page, route] of [[player, '/login'], [admin, '/referee-login']]) {
+    await page.goto(route)
+    await page.getByRole('button', {name:'登录',exact:true}).click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog.getByRole('listitem')).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(page.getByLabel(/学号/)).toBeFocused()
+  }
+})
 test('桌面注册、登录、资料修改、学号变更后历史编号不变与旧号释放', async () => {
   await player.goto('/login'); await player.screenshot({ path: shot('login-desktop'), fullPage: true })
   await register(player, 'BROWSER-PLAYER-1'); await login(player, 'BROWSER-PLAYER-1')
@@ -52,13 +62,13 @@ test('两个页面并发改资料时提示冲突，不覆盖已保存的版本',
   await second.getByRole('button', { name: '刷新申请状态', exact: true }).click()
   await expect(second.getByRole('button', { name: '刷新申请状态', exact: true })).toBeEnabled()
   await expect(second.getByLabel('姓名', { exact: true })).toHaveValue('修改后的球员')
-  await second.getByLabel('姓名', { exact: true }).fill('旧页面覆盖'); await second.getByRole('button', { name: '保存资料' }).click(); await expect(second.getByRole('alert')).toContainText('账号资料已变化'); second.once('dialog', d => d.dismiss()); await second.getByRole('button', { name: '刷新最新资料' }).click(); await expect(second.getByLabel('姓名', { exact: true })).toHaveValue('旧页面覆盖'); second.once('dialog', d => d.accept()); await second.getByRole('button', { name: '刷新最新资料' }).click(); await expect(second.getByLabel('姓名', { exact: true })).toHaveValue('并发后的姓名'); await second.close()
+  await second.getByLabel('姓名', { exact: true }).fill('旧页面覆盖'); await second.getByRole('button', { name: '保存资料' }).click(); await second.getByRole('alertdialog').filter({hasText:'账号资料已变化'}).getByRole('button',{name:'知道了'}).click(); second.once('dialog', d => d.dismiss()); await second.getByRole('button', { name: '刷新最新资料' }).click(); await expect(second.getByLabel('姓名', { exact: true })).toHaveValue('旧页面覆盖'); second.once('dialog', d => d.accept()); await second.getByRole('button', { name: '刷新最新资料' }).click(); await expect(second.getByLabel('姓名', { exact: true })).toHaveValue('并发后的姓名'); await second.close()
 })
 test('手机注册登录与账号设置无横向溢出，错误提示清晰', async ({ browser }) => {
   const c = await browser.newContext({ baseURL: process.env.E2E_BASE_URL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); contexts.push(c); const p = await c.newPage(); p.on('pageerror', e => errors.push(e.message))
   await register(p, 'BROWSER-MOBILE'); await login(p, 'BROWSER-MOBILE'); await expect(p).toHaveURL(/\/dashboard$/); await p.screenshot({ path: shot('dashboard-mobile'), fullPage: true })
   await p.getByRole('button',{name:'展开导航'}).click(); await p.getByRole('link', { name: '账号设置' }).click(); expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  await p.getByLabel('新学号', { exact: true }).fill('BROWSER-CORRECTED'); await p.getByLabel('验证当前密码').fill(pass); await p.getByRole('button', { name: '修改学号并重新登录' }).click(); await expect(p.getByRole('alert')).toContainText('已被注册'); await p.getByLabel('验证当前密码').fill(''); await p.screenshot({ path: shot('account-mobile'), fullPage: true })
+  await p.getByLabel('新学号', { exact: true }).fill('BROWSER-CORRECTED'); await p.getByLabel('验证当前密码').fill(pass); await p.getByRole('button', { name: '修改学号并重新登录' }).click(); await p.getByRole('alertdialog').filter({hasText:'已被注册'}).getByRole('button',{name:'知道了'}).click(); await p.getByLabel('验证当前密码').fill(''); await p.screenshot({ path: shot('account-mobile'), fullPage: true })
 })
 
 
@@ -69,7 +79,7 @@ test('阶段3：球员导航、未保存输入保护和公开查询错误重试'
   await p.getByLabel('姓名',{exact:true}).fill('这段修改应被保留');p.once('dialog',d=>d.dismiss());await p.getByRole('button',{name:'展开导航'}).click();await p.getByRole('link',{name:'我的主页',exact:true}).click();await expect(p).toHaveURL(/account$/);await expect(p.getByLabel('姓名',{exact:true})).toHaveValue('这段修改应被保留');
   p.once('dialog',d=>d.accept());await p.getByRole('link',{name:'我的主页',exact:true}).click();await expect(p).toHaveURL(/dashboard$/);await p.screenshot({path:shot('phase3-home-mobile'),fullPage:true});
   await p.route('**/api/public/seasons',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({success:false,message:'测试：网络暂不可用'})}));
-  await p.goto('/public');await expect(p.getByRole('alert')).toContainText('测试：网络暂不可用');await p.unroute('**/api/public/seasons');await p.getByRole('button',{name:'重新加载',exact:true}).click();await expect(p.getByRole('alert')).toHaveCount(0);
+  await p.goto('/public');await expect(p.getByRole('alertdialog')).toContainText('测试：网络暂不可用');await p.getByRole('alertdialog').getByRole('button',{name:'重新加载',exact:true}).click();await expect(p.getByRole('alertdialog')).toContainText('测试：网络暂不可用');await p.unroute('**/api/public/seasons');await p.getByRole('alertdialog').getByRole('button',{name:'重新加载',exact:true}).click();await expect(p.getByRole('alertdialog')).toHaveCount(0);
   await expect(p.getByLabel('查询赛季')).toBeDisabled();await expect(p.getByText('暂无可查询的赛季',{exact:true})).toBeVisible();
   await expect.poll(()=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();await p.screenshot({path:shot('phase3-public-mobile'),fullPage:true});
   await p.setViewportSize({width:1440,height:1000});await p.goto('/dashboard');await p.screenshot({path:shot('phase3-home-desktop'),fullPage:true});

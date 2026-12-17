@@ -16,9 +16,9 @@ test('动态赛事与停赛端到端API',async t=>{
     const schedule=/^\/api\/schedule\/(\d+)$/.exec(path);
     if(schedule&&method==='PUT'){const r=await fetch(base+path,{headers});if(r.ok)body={...body,schedule_revision:(await r.json()).data.schedule_revision};}
     if(path==='/api/schedule'&&method==='POST')body={venue:'樱花人草',...body};
-    if(body!==undefined){headers.set('Content-Type','application/json');body=JSON.stringify(body);}
-    const r=await fetch(base+path,{method,headers,body});return {status:r.status,data:await r.json()};
+    if(body!==undefined && !(body instanceof FormData)){headers.set('Content-Type','application/json');body=JSON.stringify(body);}
+    const r=await fetch(base+path,{method,headers,body});return {status:r.status,data:r.headers.get('content-type')?.includes('application/json')?await r.json():Buffer.from(await r.arrayBuffer())};
   }
   const expectStatus=(r,n,label)=>assert.equal(r.status,n,`${label}: ${JSON.stringify(r.data)}`);
-  try{await require('./competitions.cjs')({t,pool,state,request,expectStatus});}finally{await new Promise(resolve=>server.close(resolve));await pool.end();}
+  try{await require(process.env.REFWEB_PHASE_FOUR_ONLY==='1'?'./phaseFour.cjs':'./competitions.cjs')({t,pool,state,request,expectStatus});}finally{await new Promise(resolve=>server.close(resolve));await pool.end();}
 });

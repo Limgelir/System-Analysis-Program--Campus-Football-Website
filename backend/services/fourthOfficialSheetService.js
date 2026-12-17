@@ -20,6 +20,7 @@ async function loadData(c, scheduleId) {
     LEFT JOIN referee r2 ON r2.id=s.assistant2_id LEFT JOIN referee f ON f.id=s.fourth_official_id
     LEFT JOIN referee v ON v.id=s.supervisor_id WHERE s.id=?`, [id(scheduleId)]);
   if (!schedule) throw businessError('赛程不存在', 404);
+  if (schedule.postponement_status === 'pending') throw businessError('延期时间待定，请先安排补赛再生成四官单',409);
   await officials.hydrate(c, [schedule]);
   const rosters = await matchRosters.read(c, schedule);
   const teams = [];

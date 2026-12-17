@@ -11,7 +11,7 @@ const STATUSES=['pending','withdrawn','returned','approved','revoked'];
 function registration(row){
   if(!row)return null;
   return {id:row.id,player_id:row.player_id,season_id:row.season_id,status:row.status,revision:row.revision,
-    profile_snapshot:row.profile_snapshot,review_profile_snapshot:row.review_profile_snapshot,
+    profile_snapshot:row.profile_snapshot,review_profile_snapshot:row.review_profile_snapshot,inherited_from_id:row.inherited_from_id||null,inherited_from_revision:row.inherited_from_revision??null,
     submitted_at:w.chinaIso(row.submitted_at),reviewed_at:w.chinaIso(row.reviewed_at),
     reviewed_by_admin_id:row.reviewed_by_admin_id,return_reason:row.return_reason};
 }
@@ -71,7 +71,7 @@ async function submit(user,body,expectedRevision,key,file,meta){
     if(!['returned','revoked'].includes(previous?.status)&&config.window_status!=='open')throw rules.businessError('当前不在个人注册开放时间内',409,'PLAYER_REGISTRATION_WINDOW_CLOSED');
     const before=previous?await snapshot(c,previous):null,revision=(previous?.revision||0)+1,now=w.chinaSql();
     let id=previous?.id;
-    if(previous)await c.execute("UPDATE player_season_registrations SET status='pending',revision=?,profile_snapshot=?,review_profile_snapshot=NULL,submitted_at=?,reviewed_at=NULL,reviewed_by_admin_id=NULL,return_reason=NULL WHERE id=?",[revision,JSON.stringify(w.accountSnapshot(account)),now,id]);
+    if(previous)await c.execute("UPDATE player_season_registrations SET status='pending',revision=?,profile_snapshot=?,inherited_from_id=NULL,inherited_from_revision=NULL,inherited_via_id=NULL,review_profile_snapshot=NULL,submitted_at=?,reviewed_at=NULL,reviewed_by_admin_id=NULL,return_reason=NULL WHERE id=?",[revision,JSON.stringify(w.accountSnapshot(account)),now,id]);
     else{const [insert]=await c.execute("INSERT INTO player_season_registrations (player_id,season_id,status,revision,profile_snapshot,submitted_at) VALUES (?,?,'pending',?,?,?)",[user.id,seasonId,revision,JSON.stringify(w.accountSnapshot(account)),now]);id=insert.insertId;}
     saved=await images.save(file,meta);
     await c.execute('INSERT INTO player_registration_files (registration_id,revision,file_path,mime_type,sha256,created_at) VALUES (?,?,?,?,?,?)',[id,revision,saved,meta.mime,meta.sha256,now]);
@@ -114,6 +114,16 @@ async function review(id,operation,body,expectedRevision,user){
     const descriptions={approved:'你的当季学籍审核已通过。',returned:`你的当季申请已退回：${reason}`,revoked:`你的当季资格已撤销，后续参赛暂停：${reason}`};
     await notification(c,row.player_id,`registration:${id}:${after.revision}`,status,descriptions[status],row.season_id);
     if(operation==='revoke'){
+      // An approved current-term identity carry represents the same qualification for both logins.
+      const [related]=await w.sql(c,`SELECT r.* FROM player_season_registrations r
+        WHERE r.season_id=? AND r.status='approved' AND (r.inherited_via_id=? OR r.id=?) AND r.id<>? FOR UPDATE`,[row.season_id,row.id,row.inherited_via_id,row.id]);
+      for(const copy of related){
+        const previous=await snapshot(c,copy);
+        await c.execute("UPDATE player_season_registrations SET status='revoked',revision=revision+1,reviewed_at=?,reviewed_by_admin_id=?,return_reason=? WHERE id=?",[w.chinaSql(),user.id,reason,copy.id]);
+        const changed=await readRow(c,copy.id);
+        await event(c,changed,'revoked',user,previous,reason);
+        await notification(c,copy.player_id,`registration:${copy.id}:${changed.revision}`,'revoked',descriptions.revoked,row.season_id);
+      }
       const today=businessDate();
       const [teams]=await w.sql(c,`SELECT DISTINCT t.id,t.team_name,t.manager_player_id,t.captain_player_id FROM team t JOIN team_player p ON p.team_id=t.id WHERE t.season_id=? AND p.player_account_id=? AND
         (p.roster_batch_id=(SELECT b.id FROM team_roster_batches b WHERE b.team_id=t.id AND (b.effective_from IS NULL OR b.effective_from<=?) ORDER BY b.effective_from DESC,b.version_no DESC LIMIT 1)

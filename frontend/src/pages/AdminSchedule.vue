@@ -151,12 +151,13 @@
         <div class="card">
           <div class="section-header">
             <h3>赛程列表</h3>
+            <GroupReportFinder v-if="selectedSeason" :key="selectedSeason.id" :season-id="selectedSeason.id" />
             <select v-model="filterType" class="small-select" aria-label="比赛类型筛选">
               <option value="">全部类型</option>
               <CompetitionOptions :season-id="selectedSeason?.id" />
             </select>
           </div>
-          <p class="viewing-season">仅开球前可删除比赛，已有报名、选派及报告会一并删除。时间待定的比赛需先补齐比赛时间。</p>
+          <p class="viewing-season">管理员可随时删除比赛，包括已结束及时间待定的比赛。该场报名、选派、报告、比分和裁判记录将一并删除，不再计入任何统计；删除前需确认。</p>
 
           <div class="season-filter">
             <label for="schedule-season">查看赛季</label>
@@ -176,10 +177,13 @@
           </p>
           <form class="schedule-filters" @submit.prevent="applyListFilters">
             <label>开始日期<input v-model="listFilters.date_from" type="date"></label><label>结束日期<input v-model="listFilters.date_to" type="date"></label>
+            <label>排期状态<select v-model="listFilters.postponement_status"><option value="">全部</option><option value="pending">延期待安排</option><option value="rescheduled">已安排补赛</option><option value="scheduled">原定赛程</option></select></label>
             <label>岗位来源<select v-model="listFilters.source_type"><option value="">全部</option><option value="system">全系统</option><option value="external">含非系统</option><option value="mixed">混合选派</option></select></label>
+            <label>完赛与催报<select v-model="listFilters.completion_status"><option value="">全部</option><option value="missing">已完赛缺报告</option><option value="main">已完赛缺主裁</option><option value="supervisor">已完赛缺监督</option><option value="verify">待核完赛</option><option value="confirmed">全部已完赛</option></select></label>
             <label>报告状态<select v-model="listFilters.report_status"><option value="">全部</option><option value="main_pending">裁判员未提交</option><option value="supervisor_pending">裁判监督未提交</option><option value="submitted">所需报告已提交</option><option value="returned">已退回</option><option value="proxy">管理员代填</option><option value="proxy_pending">待管理员代填</option><option value="attention">未来7天选派待核查</option></select></label>
             <button class="btn-secondary">查询</button><button class="btn-secondary" type="button" @click="clearListFilters">清空筛选</button>
           </form>
+          <button v-if="$route.query.completion_status==='verify' && filteredScheduleList.length" type="button" class="btn-secondary" :disabled="!selectedCompletions.length" @click="openCompletion(filteredScheduleList.filter(m=>selectedCompletions.includes(m.id)))">确认所选已完赛（{{selectedCompletions.length}}）</button>
           <ListPagination :pagination="pagination" :loading="scheduleLoading" @page="changeListPage" @size="changeListSize" />
 
           <div v-if="scheduleLoading" class="status">赛程加载中...</div>
@@ -192,6 +196,7 @@
             <table>
               <thead>
                 <tr>
+                  <th v-if="$route.query.completion_status==='verify'"><label><input type="checkbox" aria-label="选择本页待核场次" :checked="filteredScheduleList.length>0 && selectedCompletions.length===filteredScheduleList.length" @change="selectedCompletions=$event.target.checked?filteredScheduleList.map(m=>m.id):[]"> 本页</label></th>
                   <th>比赛类型</th>
                   <th>对阵</th>
                   <th>比赛日期 / 比赛时间</th>
@@ -203,7 +208,8 @@
               <tbody>
                 <template v-for="item in filteredScheduleList" :key="item.id">
                   <tr>
-                    <td>{{ item.match_type || '-' }}</td>
+                    <td v-if="$route.query.completion_status==='verify'"><input type="checkbox" v-model="selectedCompletions" :value="item.id" :aria-label="'选择场序 '+item.field_order"></td>
+                    <td>{{ item.match_type || '-' }}<div v-if="$route.query.completion_status" class="cell-meta">{{item.edition_stage || '赛事阶段待配置'}}</div></td>
                     <td>
                       <div>{{ getDisplayTeams(item) }}</div>
                       <div class="cell-meta">{{item.futsal?'五人制裁判安排':'普通裁判安排'}}</div>
@@ -212,14 +218,23 @@
                         {{ item.season_name || item.season_code }}
                       </div>
                     </td>
-                    <td>{{ getDisplayDate(item) }}<div class="cell-meta">{{ displayMatchTime(item.match_time, item.match_end_time) }}</div><div class="cell-meta">{{ venueText(item) }}</div><div class="cell-meta">有效报名 {{ item.signup_count }}人</div></td>
+                    <td>{{ getDisplayDate(item) }}<div class="cell-meta">{{ item.postponement_status === 'pending' ? '' : displayMatchTime(item.match_time, item.match_end_time) }}</div><div class="cell-meta">{{ venueText(item) }}</div><div class="cell-meta">有效报名 {{ item.signup_count }}人</div></td>
                     <td>{{ item.field_order || '-' }}</td>
                     <td>
                       <div class="status-stack">
-                        <span>{{ getDisplayStatus(item) }}</span>
+                        <template v-if="item.completion?.state==='confirmed'">
+                          <strong>{{ completionDescription(item.completion) }}</strong>
+                          <span v-if="item.completion.score">手工登记 {{ formatScore(item.completion.score) }}</span>
+                          <span>{{item.completion.recorded_date?'核实日期 '+item.completion.recorded_date:'核实日期未记录'}}</span>
+                          <span v-for="part in completionReports(item)" :key="part.role" :class="{'status-tag pending':part.missing}">{{part.text}}</span>
+                          <RouterLink :to="{path:'/admin-schedule/'+item.id+'/report',query:$route.query}">查看报告</RouterLink>
+                        </template>
+                        <strong v-else-if="item.completion?.state==='verify'">待核完赛</strong>
+                        <span v-if="item.postponement_status==='pending'">待补排后选派</span>
+                        <template v-else-if="item.completion?.state!=='confirmed'"><span>{{ getDisplayStatus(item) }}</span>
                         <span v-if="isPendingAssignment(item)" class="status-tag pending">待选派</span>
                         <span v-else class="status-tag success">已选派</span>
-                        <span v-if="item.assignment_needs_attention" class="status-tag pending">岗位或资格待核查</span>
+                        <span v-if="item.assignment_needs_attention" class="status-tag pending">岗位或资格待核查</span></template>
                       </div>
                     </td>
                     <td class="action-cell">
@@ -233,7 +248,7 @@
                       <button
                         type="button"
                         class="btn-secondary btn-inline"
-                        @click="openQuickEdit(item)"
+                        v-if="item.postponement_status !== 'pending'" @click="openQuickEdit(item)"
                         :disabled="isScheduleLocked(item) || (editDialogLoading && editingScheduleId === item.id)"
                         :title="isScheduleLocked(item) ? '报告已开始填写，赛程已锁定' : ''"
                       >
@@ -248,7 +263,11 @@
                       >
                         删除
                       </button>
-                      <button type="button" class="btn-secondary btn-inline" @click="fourthSheetSchedule = item">生成四官单</button>
+                      <button v-if="item.completion?.state==='verify'" type="button" class="btn-secondary btn-inline" @click="openCompletion([item])">确认已完赛</button>
+                      <button v-if="item.completion?.manual" type="button" class="btn-secondary btn-inline" @click="openCompletion([item],true)">撤销完赛确认</button>
+                      <button type="button" class="btn-secondary btn-inline" @click="postponing = item">{{ item.postponement_status==='pending' ? '安排补赛' : '延期' }}</button>
+                      <button v-if="item.postponement_status!=='scheduled'" type="button" class="btn-secondary btn-inline" @click="postponing = item; historyOnly = true">延期记录</button>
+                      <button v-if="item.postponement_status!=='pending'" type="button" class="btn-secondary btn-inline" @click="fourthSheetSchedule = item">生成四官单</button>
                     </td>
                   </tr>
                 </template>
@@ -284,6 +303,8 @@
       </div>
     </div>
 
+    <CompletionDialog v-if="completionMatches.length" :matches="completionMatches" :undo="undoCompletion" @close="completionMatches=[]" @saved="completionSaved" @refresh="completionMatches=[];loadSchedules()" />
+    <PostponementDialog v-if="postponing" :schedule="postponing" :history-only="historyOnly" @close="postponing=null; historyOnly=false" @saved="postponementSaved" @refresh="postponing=null; historyOnly=false; loadSchedules()" />
     <FourthOfficialSheetDialog v-if="fourthSheetSchedule" :schedule="fourthSheetSchedule" @close="fourthSheetSchedule = null" @downloaded="pageSuccess = '四官单已生成，正在下载 Word 文档。'" />
     <div v-if="editDialogVisible" class="modal-mask" @click.self="closeQuickEdit">
       <div class="modal-card">
@@ -298,6 +319,7 @@
         <div v-if="editDialogLoading" class="status">正在读取赛程详情...</div>
         <template v-else>
           <div v-if="editError" class="alert error compact-alert">{{ editError }}</div>
+          <p v-if="editingScheduleRecord?.completion?.manual">要修改赛事、对阵或时间，请先撤销人工完赛确认。</p>
           <div v-if="editSuccess" class="alert success compact-alert">{{ editSuccess }}</div>
           <div v-if="isScheduleLocked(editingScheduleRecord)" class="alert error compact-alert">
             报告开始后锁定比赛信息和场上裁判岗位；裁判监督设置在裁判监督报告开始后锁定。裁判监督可兼任任一场上岗位。 如需单独调整裁判监督，请前往“裁判选派”模块。
@@ -307,14 +329,14 @@
             <div class="form-row form-row-three">
               <div class="form-group">
                 <label>比赛类型 *</label>
-                <select v-model="editForm.match_type" :disabled="isScheduleLocked(editingScheduleRecord)" required>
+                <select v-model="editForm.match_type" :disabled="editingScheduleRecord?.completion?.manual || isScheduleLocked(editingScheduleRecord)" required>
                   <option value="">-- 请选择 --</option>
                   <CompetitionOptions :season-id="selectedSeason?.id" />
                 </select>
               </div>
               <div class="form-group">
                 <label>主队 *</label>
-                <select v-model="editForm.team_a_id" :disabled="isScheduleLocked(editingScheduleRecord)" required>
+                <select v-model="editForm.team_a_id" :disabled="editingScheduleRecord?.completion?.manual || isScheduleLocked(editingScheduleRecord)" required>
                   <option value="">-- 请选择主队 --</option>
                   <option v-for="team in editFilteredTeams" :key="team.id" :value="String(team.id)">
                     {{ team.team_name }}
@@ -323,7 +345,7 @@
               </div>
               <div class="form-group">
                 <label>客队 *</label>
-                <select v-model="editForm.team_b_id" :disabled="isScheduleLocked(editingScheduleRecord)" required>
+                <select v-model="editForm.team_b_id" :disabled="editingScheduleRecord?.completion?.manual || isScheduleLocked(editingScheduleRecord)" required>
                   <option value="">-- 请选择客队 --</option>
                   <option v-for="team in editAwayFilteredTeams" :key="`edit-away-${team.id}`" :value="String(team.id)">
                     {{ team.team_name }}
@@ -335,11 +357,11 @@
             <div class="form-row form-row-two">
               <div class="form-group">
                 <label>比赛日期 *</label>
-                <input v-model="editForm.match_date" type="date" :disabled="isScheduleLocked(editingScheduleRecord)" required>
+                <input v-model="editForm.match_date" type="date" :disabled="editingScheduleRecord?.completion?.manual || isScheduleLocked(editingScheduleRecord)" required>
               </div>
               <div class="form-group">
                 <label for="editForm-match-time">比赛时间</label>
-                <input id="editForm-match-time" v-model="editForm.match_time" type="text" inputmode="text" maxlength="11" placeholder="15:00或15:00-16:00" :required="Boolean(editingScheduleRecord?.match_time)" :disabled="isScheduleLocked(editingScheduleRecord)" aria-describedby="editForm-time-help">
+                <input id="editForm-match-time" v-model="editForm.match_time" type="text" inputmode="text" maxlength="11" placeholder="15:00或15:00-16:00" :required="Boolean(editingScheduleRecord?.match_time)" :disabled="editingScheduleRecord?.completion?.manual || isScheduleLocked(editingScheduleRecord)" aria-describedby="editForm-time-help">
                 <small id="editForm-time-help" class="cell-meta">中国标准时间 · 24小时制，如15:00或15:00-16:00；结束时间仅展示，不支持跨午夜；旧比赛尚未填写时可保留待定</small>
               </div>
               <div class="form-group">
@@ -380,7 +402,11 @@
 <script>
 import { formatChangeMessage } from '../utils/officialRoles.js'
 import CompetitionOptions from '../components/CompetitionOptions.vue'
+import CompletionDialog from '../components/CompletionDialog.vue'
+import {completionReports,completionDescription,formatCompletionScore} from '../utils/matchCompletion.js'
+import PostponementDialog from '../components/PostponementDialog.vue'
 import AdminScheduleImport from '../components/AdminScheduleImport.vue'
+import GroupReportFinder from '../components/GroupReportFinder.vue'
 import FourthOfficialSheetDialog from '../components/FourthOfficialSheetDialog.vue'
 import VenueFields from '../components/VenueFields.vue'
 import AdminMatchSignups from '../components/AdminMatchSignups.vue'
@@ -427,13 +453,14 @@ function createEmptyScheduleEditForm() {
 
 export default {
   name: 'AdminSchedule',
-  components: { FourthOfficialSheetDialog, AdminScheduleImport, CompetitionOptions, VenueFields, AdminMatchSignups, SearchableRefereeSelect, ListPagination },
+  components: { CompletionDialog, PostponementDialog, FourthOfficialSheetDialog, AdminScheduleImport, GroupReportFinder, CompetitionOptions, VenueFields, AdminMatchSignups, SearchableRefereeSelect, ListPagination },
   data() {
     return {
       loading: false,
+      completionMatches: [], selectedCompletions: [], undoCompletion: false,
       fourthSheetSchedule: null,
-      deleteClockTick: 0, deleteClockTimer: null,
-      exporting:false,seasonTotal:0,pagination:{page:1,page_size:20,total:0,total_pages:0},listFilters:{date_from:'',date_to:'',source_type:'',report_status:''},
+      postponing: null, historyOnly: false,
+      exporting:false,seasonTotal:0,pagination:{page:1,page_size:20,total:0,total_pages:0},listFilters:{completion_status:'',postponement_status:'',date_from:'',date_to:'',source_type:'',report_status:''},
       submitting: false,
       teamLoading: false,
       scheduleLoading: false,
@@ -510,19 +537,33 @@ export default {
     }
   },
   mounted() {
-    this.deleteClockTimer = setInterval(() => { this.deleteClockTick++ }, 1000)
     this.initPage()
   },
   watch: {
     '$route.query'() { this.loadSchedules() }
   },
   beforeUnmount() {
-    clearInterval(this.deleteClockTimer)
     this.listRequestId++
     this.teamRequestId++
     this.editRequestId++
   },
   methods: {
+    formatScore(score) {return formatCompletionScore(score)},
+    completionReports(item) {return completionReports(item)},
+    completionDescription(info) {return completionDescription(info)},
+    openCompletion(matches,undo=false) {this.completionMatches=matches;this.undoCompletion=undo},
+    async completionSaved() {
+      const message=this.undoCompletion?'已撤销人工确认，已正式提交的报告和赛果继续作为完赛凭据。':'已确认完赛，缺报清单已更新。'
+      this.completionMatches=[]
+      await this.loadSchedules()
+      this.pageSuccess=message
+    },
+    async postponementSaved(record) {
+      this.postponing = null
+      this.historyOnly = false
+      await this.loadSchedules()
+      this.pageSuccess = record.postponement_status === 'pending' ? '已登记延期，等待安排补赛。' : '补赛时间已保存，可重新选派裁判。'
+    },
     async onSchedulesImported(data) {
       await this.$router.replace({ query: { season_id: String(data.season_id), match_type: data.match_type } })
       await this.loadSchedules()
@@ -588,6 +629,7 @@ export default {
 
     async loadSchedules() {
       if (this.$confirmLeave?.(this.$el) === false) return
+      this.selectedCompletions=[]
       for(const key of Object.keys(this.listFilters))this.listFilters[key]=this.$route.query[key]||''
       const requestId = ++this.listRequestId
       this.scheduleLoading = true
@@ -611,7 +653,6 @@ export default {
         this.schedules = scheduleAPI.normalizeListResponse
           ? scheduleAPI.normalizeListResponse(data)
           : this.normalizeScheduleListFallback(data)
-        this.schedules = this.schedules.map(item => ({ ...item, deleteReceivedAt: performance.now() }))
         this.loadTeams()
       } catch (error) {
         if (requestId !== this.listRequestId) return
@@ -1026,8 +1067,9 @@ export default {
     },
 
     getDisplayDate(item) {
+      if (item?.postponement_status === 'pending') return '延期，时间待定'
       if (!item?.match_date) return '-'
-      return String(item.match_date).slice(0, 10)
+      return String(item.match_date).slice(0, 10) + (item.postponement_status === 'rescheduled' ? '（补赛）' : '')
     },
 
     isPendingAssignment(item) {
@@ -1095,13 +1137,9 @@ export default {
     },
 
     deleteScheduleReason(item) {
-      void this.deleteClockTick
       const state = item?.delete_state
       if (!state?.can_delete) return state?.reason_message || '请刷新赛程后重试'
-      const checked = Date.parse(state.checked_at), kickoff = Date.parse(state.kickoff_at)
-      if (!Number.isFinite(checked) || !Number.isFinite(kickoff)) return '请先补齐比赛时间，再判断是否可以删除'
-      const elapsed = performance.now() - (item.deleteReceivedAt ?? performance.now())
-      return checked + elapsed >= kickoff ? '已到开球时间，不能删除比赛' : ''
+      return ''
     },
 
     canDeleteSchedule(item) { return !this.deleteScheduleReason(item) },
@@ -1109,16 +1147,14 @@ export default {
     async handleDeleteSchedule(item) {
       const blocked = this.deleteScheduleReason(item)
       if (blocked) { this.pageError = blocked; return }
-      const confirmMsg = `确定删除这场尚未开球的比赛吗？\n\n比赛：${this.getDisplayTeams(item)}\n日期：${this.getDisplayDate(item)} · ${this.displayMatchTime(item.match_time, item.match_end_time)}（中国标准时间）\n场序：${item.field_order || '-'}\n\n该场报名及报名历史、选派、报告与附件、比分、统计和红黄牌记录将一并删除。裁判账号和球队名单不受影响。\n删除后不可恢复。`
+      const confirmMsg = `确定删除这场比赛吗？\n\n比赛：${this.getDisplayTeams(item)}\n日期：${this.getDisplayDate(item)} · ${this.displayMatchTime(item.match_time, item.match_end_time)}（中国标准时间）\n场序：${item.field_order || '-'}\n\n无论比赛是否结束，该场报名及报名历史、选派、报告与附件、比分、球员进球、裁判执裁数据及评分、红黄牌和停赛执行记录都将一并删除，不再计入任何统计。剩余红黄牌及停赛场数将重新计算。裁判账号和球队名单不受影响。\n删除后不可恢复。`
       if (!window.confirm(confirmMsg)) return
-      const expired = this.deleteScheduleReason(item)
-      if (expired) { this.pageError = expired; return }
       this.submitting = true
       this.pageError = ''
       this.pageSuccess = ''
       try {
         const result = await scheduleAPI.delete(item.id, item.schedule_revision)
-        this.pageSuccess = result?.data?.attachment_cleanup_pending ? '比赛及关联记录已删除，部分报告附件待管理员清理。' : '比赛及该场报名、选派、报告已删除'
+        this.pageSuccess = result?.data?.attachment_cleanup_pending ? '比赛及关联记录已删除，不再计入统计；部分报告附件待管理员清理。' : '比赛及关联记录已删除，不再计入任何统计'
         await this.loadSchedules()
       } catch (error) {
         this.pageError = error?.response?.data?.message || '删除赛程失败，请稍后重试'

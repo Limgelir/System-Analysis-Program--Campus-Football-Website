@@ -59,7 +59,7 @@ class PlayerService {
   async login(identifier, password, c) {
     const [[row]] = await c.execute('SELECT * FROM player_accounts WHERE student_id=? FOR UPDATE', [identifier]);
     if (!row || !(await bcrypt.compare(password,row.password_hash))) throw new Error('学号或密码错误');
-    if (!row.is_active) throw new Error('账号已停用，请联系管理员');
+    if (!row.is_active && !row.dormant_at) throw new Error('账号已停用，请联系管理员');
     return { ...profile(row), token_version: row.token_version };
   }
   async getSecurityState(playerId) {
@@ -177,7 +177,7 @@ class PlayerService {
     const reason=rules.requiredText(body.reason,'操作原因',500);
     return transaction(async c => {
       const before=await lockedAccount(c,playerId,expectedRevision,actor);
-      await c.execute('UPDATE player_accounts SET is_active=?,token_version=token_version+1,revision=revision+1 WHERE id=?',[body.is_active?1:0,playerId]);
+      await c.execute('UPDATE player_accounts SET is_active=?,dormant_at=NULL,inactivity_warned_at=NULL,token_version=token_version+1,revision=revision+1 WHERE id=?',[body.is_active?1:0,playerId]);
       const [[row]]=await c.execute(`SELECT ${fields} FROM player_accounts WHERE id=?`,[playerId]);
       await event(c,row,body.is_active?'account_enabled':'account_disabled',actor,before,reason);
       await recordSecurityEvent(c,body.is_active?'account_enabled':'account_disabled','player',playerId,actor);

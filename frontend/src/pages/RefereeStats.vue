@@ -214,6 +214,7 @@
 </template>
 
 <script>
+import { showActionError } from '../../../shared-ui/errorFeedback.js'
 import { displayMatchTime, displayMatchDate, compareMatchSchedule } from '../utils/matchTime.js'
 import { scheduleAPI } from '../api/index.js'
 
@@ -632,7 +633,7 @@ export default {
     },
     goToReport(item) {
       if (!item?.id) {
-        window.alert('无法获取赛程 ID')
+        showActionError('无法获取赛程 ID')
         return
       }
       this.$router.push(`/referee-report/${item.id}`)

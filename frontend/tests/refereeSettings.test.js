@@ -10,7 +10,7 @@ function settingsContext(api) {
     .replace(/^import .+$/gm, '').replace('export default {', 'const component = {')
   const storage = new Map()
   const component = vm.runInNewContext(`${script}; component`, {
-    refereeAPI: api, scheduleAPI: {}, clearAuth() {}, SeasonRegistrationCard: {}, RefereeGradeSettings: {}, RefereeCollegeSettings: {}, collegeCatalog: [], console,
+    refereeAPI: api, scheduleAPI: {}, clearAuth() {}, CompletionDialog: {}, SeasonRegistrationCard: {}, RefereeGradeSettings: {}, RefereeCollegeSettings: {}, collegeCatalog: [], console,
     localStorage: { setItem: (key, value) => storage.set(key, value) }
   })
   const context = component.data()

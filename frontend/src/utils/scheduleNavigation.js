@@ -2,7 +2,7 @@
 // Direct historical detail links fall back to the match's own season.
 export function scheduleReturnQuery(query = {}, seasonId) {
   const result = {}
-  for (const key of ['season_id', 'match_type', 'date_from', 'date_to', 'source_type', 'report_status', 'page', 'page_size']) {
+  for (const key of ['season_id', 'match_type', 'date_from', 'date_to', 'source_type', 'postponement_status', 'completion_status', 'report_status', 'page', 'page_size']) {
     const value = query[key]
     if (typeof value === 'string' && value) result[key] = value
   }

@@ -252,7 +252,7 @@ class RefereeService {
     try {
       const [users] = await connection.execute(
         `SELECT id, student_id, name, grade, target_level, match_types, password_hash,
-                must_change_password, token_version, is_active, shanghai_fa_registered
+                must_change_password, token_version, is_active, dormant_at, shanghai_fa_registered
            FROM referee
           WHERE student_id = ? FOR UPDATE`,
         [student_id]
@@ -263,7 +263,7 @@ class RefereeService {
       }
 
       const user = users[0];
-      if (!user.is_active) {
+      if (!user.is_active && !user.dormant_at) {
         throw new Error('账号已停用，请联系管理员');
       }
       const matched = await verifyPasswordAndUpgradeIfNeeded(connection, user, password);
@@ -366,24 +366,11 @@ class RefereeService {
   }
 
   // 获取所有裁判列表
-  async getAllReferees({ includeAssociation = false } = {}) {
-    const connection = await pool.getConnection();
-    try {
-      const [referees] = await connection.execute(
-        `SELECT id, student_id, name, grade, match_types, is_active,
-                must_change_password, password_changed_at, created_at
-                ${includeAssociation ? ', shanghai_fa_registered' : ''}
-           FROM referee
-          ORDER BY created_at DESC`
-      );
-      return referees.map(referee => ({
-        ...referee,
-        ...(includeAssociation ? { shanghai_fa_registered: Boolean(referee.shanghai_fa_registered) } : {}),
-        match_types: this.normalizeMatchTypes(referee.match_types)
-      }));
-    } finally {
-      connection.release();
-    }
+  async getAllReferees() {
+    const [rows] = await pool.execute(
+      'SELECT r.id, r.name, p.gender FROM referee r LEFT JOIN referee_profile p ON p.referee_id=r.id ORDER BY r.created_at DESC'
+    );
+    return rows;
   }
 
   async getSecurityState(id) {
@@ -815,6 +802,7 @@ class RefereeService {
         throw new Error('裁判不存在');
       }
 
+      await connection.execute('UPDATE referee SET dormant_at=NULL,inactivity_warned_at=NULL WHERE id=?',[id]);
       if (Boolean(rows[0].is_active) !== normalizedActive) {
         await connection.execute(
           `UPDATE referee

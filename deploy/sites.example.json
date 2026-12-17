@@ -1,7 +1,7 @@
 {
-  "refereeDomain": "referee.tongjifa.com",
-  "refereeAliases": ["ref.tongjifa.com"],
-  "playerDomain": "player.tongjifa.com",
+  "refereeDomain": "referee.example.org",
+  "refereeAliases": ["ref.example.org"],
+  "playerDomain": "player.example.org",
   "refereeRoot": "/var/www/tj-refweb",
   "playerRoot": "/var/www/tj-player",
   "acmeRoot": "/var/lib/tj-refweb/acme",

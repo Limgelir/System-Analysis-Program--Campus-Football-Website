@@ -6,7 +6,7 @@ import {scheduleCsv} from '../src/utils/scheduleExport.js'
 function componentFile(file,globals={}) {
   const source=fs.readFileSync(new URL(`../src/${file}`,import.meta.url),'utf8')
   const script=source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .+$/gm,'').replace('export default','const component =')
-  return vm.runInNewContext(script+'; component',{console,ReportHistoryPanel:{},MatchDiscipline:{},ReportSnapshot:{},alert:()=>{},window:{confirm:()=>true},...globals})
+  return vm.runInNewContext(script+'; component',{console,crypto,GroupReportDialog:{},ReportHistoryPanel:{},MatchDiscipline:{},ReportSnapshot:{},alert:()=>{},window:{confirm:()=>true},...globals})
 }
 function report(api={},globals={}) {
   const component=componentFile('pages/RefereeReportDetail.vue',{reportAPI:api,...globals})
@@ -57,20 +57,41 @@ test('进入修订与退回使用页内二次确认，取消确认不改变报�
   await ctx.confirmAdminAction();assert.equal(returned,1);assert.equal(loaded,1);assert.equal(ctx.revisionConfirmation,null)
   ctx.schedule.supervisor_name='测试裁判监督';assert.match(ctx.getRefereeNameForRole('supervisor'),/测试裁判监督（裁判监督 · 系统裁判）/)
 })
-test('裁判提交先保存，使用保存返回的新版本提交，避免自冲突',async()=>{
+test('退回重提交使用一个版本同时提交内容、保留的图片及两张新图',async()=>{
   const calls=[]
-  const ctx=report({saveMainReport:async(id,data,rev)=>{calls.push(['save',rev]);return {data:{sections:{main:{revision:6,version_no:1}}}}},submitMainReport:async(id,rev)=>calls.push(['submit',rev])})
+  const ctx=report({writeMainBundle:async(...args)=>calls.push(args)},{FormData})
   ctx.$route={name:'RefereeReportDetail'};ctx.viewerRoleCode='main';ctx.viewerPermissions={can_edit_main:true};ctx.report.main_report_status='returned';ctx.loadReport=async()=>{}
-  await ctx.submitMainReport();assert.deepEqual(calls,[['save',5],['submit',6]])
+  ctx.sheetImages=[{index:1},{file:new File(['a'],'a.png')},{file:new File(['b'],'b.png')}]
+  await ctx.writeReportBundle('submit')
+  assert.equal(calls.length,1)
+  const [id,form,revision,action]=calls[0]
+  assert.deepEqual([id,revision,action],[7,5,'submit'])
+  const payload=JSON.parse(form.get('payload'));assert.deepEqual(payload.keep,[1]);assert.equal(payload.report.home_score,0)
+  assert.deepEqual(form.getAll('images').map(f=>f.name),['a.png','b.png'])
 })
-
-test('图片移除须二次确认，独立原因与版本传递正确且成功提示不阻塞刷新',async()=>{
+test('管理员暂存移除一张图片，保存修订时提交原因并保留另一张',async()=>{
   let received,reloads=0
-  const ctx=report({removeRevisionImage:async(...args)=>{received=args}})
-  ctx.revisionSection='image';ctx.revisionReason='撤下扫描件';ctx.report.fourth_official_image_path='/uploads/reports/test.png';ctx.$refs={};ctx.loadReport=async()=>{reloads++}
-  await ctx.removeFourthOfficialImage();assert.equal(received,undefined);assert.equal(ctx.imageRemovalPending,true);assert.equal(ctx.writeBusy,true)
-  ctx.imageRemovalPending=false;assert.equal(received,undefined)
-  await ctx.removeFourthOfficialImage(true);assert.deepEqual(received,[7,'撤下扫描件',5]);assert.equal(reloads,1);assert.equal(ctx.imageRemovalPending,false);assert.equal(ctx.revisionSection,null);assert.match(ctx.reportNotice,/历史图片保留/)
+  const ctx=report({writeMainBundle:async(...args)=>{received=args}},{FormData})
+  ctx.revisionSection='image';ctx.revisionReason='撤下扫描件';ctx.sheetImages=[{index:0},{index:1}];ctx.loadReport=async()=>{reloads++}
+  ctx.dropSheetImage(0);assert.equal(received,undefined)
+  await ctx.writeReportBundle('revise-images');const {request_id,...payload}=JSON.parse(received[1].get('payload'));assert.match(request_id,/^[a-f0-9-]{36}$/);assert.deepEqual(payload,{keep:[1],reason:'撤下扫描件'})
+  assert.equal(reloads,1);assert.equal(ctx.revisionSection,null)
+})
+test('超时按本次请求回查，未保存和掉线保留填写内容及文件；已保存才重载',async()=>{
+  for(const outcome of ['save','submit','cancelled','offline']){
+    const saved={report:{},schedule:{id:7}}, ctx=report({
+      resolveWrite:async()=>{if(outcome==='offline')throw Error();return {data:{outcome}}},
+      getScheduleReport:async()=>({data:saved})
+    })
+    const original=ctx.form
+    ctx.pendingWrite={id:7,requestId:'example'};ctx.sheetImages=[{file:{name:'四官.jpg'}}]
+    let refreshed=false;ctx.loadReport=async p=>{assert.equal(p,saved);refreshed=true}
+    await ctx.checkWriteOutcome()
+    assert.equal(refreshed,['save','submit'].includes(outcome))
+    assert.match(ctx.reportNotice,{save:/草稿已保存/,submit:/已提交/,cancelled:/尚未保存/,offline:/无法完成回查/}[outcome])
+    assert.equal(Boolean(ctx.pendingWrite),outcome==='offline')
+    assert.equal(ctx.form,original);assert.equal(ctx.sheetImages[0].file.name,'四官.jpg')
+  }
 })
 test('报告API每种写操作传递If-Match，删除图片也携带独立原因',async()=>{
   const source=fs.readFileSync(new URL('../src/api/index.js',import.meta.url),'utf8').replace(/^import .+$/gm,'').replaceAll('export ','')

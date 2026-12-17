@@ -152,12 +152,12 @@ module.exports = async function({t,pool,state,request,expectStatus}) {
     assert.ok((await fs.stat(path.join(process.env.UPLOAD_DIR,'reports',path.basename(kept)))).size>0);
     expectStatus(await request(`${normal}/main/submit`,{token:main,body:{}}),200,'再次提交');
   });
-  await t.test('8 升级前的空赛程在开球前可删除，已开球历史比赛保留',async()=>{
+  await t.test('8 升级前的空赛程可删除，已开球历史比赛也允许删除',async()=>{
     const [[empty]]=await pool.query("SELECT r.schedule_id FROM match_reports r JOIN report_section_states s ON s.report_id=r.id WHERE r.main_report_started_at IS NULL AND r.supervisor_review_started_at IS NULL AND r.home_score=0 AND r.away_score=0 AND NOT EXISTS(SELECT 1 FROM report_section_history h WHERE h.report_id=r.id) LIMIT 1");
     assert.ok(empty);
     await pool.execute('UPDATE match_schedules SET match_date=?,match_time=? WHERE id=?',['2099-01-01','17:35',empty.schedule_id]);
     expectStatus(await request(`/api/schedule/${empty.schedule_id}`,{token:admin,method:'DELETE'}),200,'迁移后的空状态不阻止删除');
-    expectStatus(await request(`/api/schedule/${id}`,{token:admin,method:'DELETE'}),400,'已开球的比赛仍不能删除');
+    assert.equal((await request(`/api/schedule/${id}`,{token:admin})).data.data.delete_state.can_delete,true,'已开球且报告已提交也允许删除，留给后续报告回归使用');
   });
   await t.test('8 数据审计包含分区历史与已移除图片，升级后全项通过',async()=>{
     const {stdout}=await require('node:util').promisify(require('node:child_process').execFile)(process.execPath,[path.resolve(__dirname,'../../scripts/audit.js')],{env:process.env,cwd:path.resolve(__dirname,'../..'),timeout:15000});

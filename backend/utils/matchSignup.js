@@ -9,6 +9,7 @@ function parseIntentions(value) {
 function json(value) { return typeof value === 'string' ? JSON.parse(value) : value; }
 function windowEnd(today) { return new Date(Date.parse(today+'T00:00:00Z')+6*86400000).toISOString().slice(0,10); }
 function availability(row, now) {
+  if (row.postponement_status==='pending') return {can_apply:false,can_change:false,reason:'延期时间待定，安排补赛后按新时间开放报名'};
   if (!row.is_active || row.ended_at) return {can_apply:false, can_change:false, reason:'赛季未启用或已结束'};
   if (!row.referee_active || row.registration_status !== 'approved') return {can_apply:false, can_change:false, reason:'请先完成本赛季注册并通过审核'};
   if (!row.match_time) return {can_apply:false, can_change:false, reason:'时间待定，管理员补齐后开放报名'};

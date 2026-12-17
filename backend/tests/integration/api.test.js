@@ -62,6 +62,7 @@ async function request(pathname, options = {}) {
     headers,
     body
   });
+  if(options.binary && response.ok)return {status:response.status,data:Buffer.from(await response.arrayBuffer()),headers:response.headers};
   const text = await response.text();
   let data = null;
   if (text) {
@@ -1178,5 +1179,7 @@ test('核心 API 业务规则在隔离数据库中完整回归', async t => {
   await require('./scheduleImports.cjs')({ t, pool, state, request, expectStatus });
   await require('./fourthOfficialSheet.cjs')({ t, pool, state, request, expectStatus });
   await require('./assignmentExport.cjs')({ t, pool, state, request, expectStatus });
+  await require('./competitionRosterExport.cjs')({ t, pool, state, request, expectStatus });
+  await require('./phaseFour.cjs')({ t, pool, state, request, expectStatus });
   if (process.env.REFWEB_OPS_INTEGRATION === '1') await require('./operations.cjs')({ t, pool });
 });

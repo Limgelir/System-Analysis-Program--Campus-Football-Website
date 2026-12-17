@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const bcrypt=require('bcryptjs');
 if(process.env.REFWEB_INTEGRATION_TEST!=='1'||!process.env.DB_NAME.endsWith('_test'))throw Error('仅限随机隔离测试库');
 const pool=require('../../db'),app=require('../../server');
-test('开球前删除端到端API',async t=>{
+test('任意状态删除比赛端到端API',async t=>{
   const state={admin:{username:'discipline-admin',password:'Discipline!2026'}};
   await pool.execute('INSERT INTO admin(username,password_hash,must_change_password,password_changed_at) VALUES (?,?,0,NOW())',[state.admin.username,await bcrypt.hash(state.admin.password,4)]);
   const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))});

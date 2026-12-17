@@ -349,6 +349,12 @@ async function main() {
     FROM match_reports
     WHERE fourth_official_image_path IS NOT NULL
     UNION
+    SELECT img.path COLLATE utf8mb4_bin FROM match_reports r JOIN JSON_TABLE(r.fourth_official_image_paths,'$[*]' COLUMNS(path VARCHAR(255) PATH '$')) img
+    UNION
+    SELECT img.path COLLATE utf8mb4_bin FROM report_section_history h JOIN JSON_TABLE(h.before_snapshot,'$.data.fourth_official_image_paths[*]' COLUMNS(path VARCHAR(255) PATH '$')) img
+    UNION
+    SELECT img.path COLLATE utf8mb4_bin FROM report_section_history h JOIN JSON_TABLE(h.after_snapshot,'$.data.fourth_official_image_paths[*]' COLUMNS(path VARCHAR(255) PATH '$')) img
+    UNION
     SELECT file_path AS upload_path FROM player_registration_files
     WHERE file_path IS NOT NULL AND cleaned_at IS NULL
     UNION

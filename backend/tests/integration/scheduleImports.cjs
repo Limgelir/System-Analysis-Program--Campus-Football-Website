@@ -11,7 +11,9 @@ module.exports = async ({ t, pool, state, request, expectStatus }) => {
   for (const name of ['土木学院', '机械学院', '建筑学院']) teams.push((await pool.execute('INSERT INTO team(season_id,team_name,league_type) VALUES (?,?,?)', [season.id, name, league]))[0].insertId);
   const other = (await pool.execute('INSERT INTO team(season_id,team_name,league_type) VALUES (?,?,?)', [season.id, '其它赛事队', '其它赛事']))[0].insertId;
   const headers = require('../../utils/scheduleImportParser').HEADERS;
-  const row = (order, home = '土木学院', away = '机械学院', date = '2026-10-20') => [order, date, '17:35', home, away, '樱花人草', ''];
+  // Replacement fixtures must remain before kickoff whenever this suite runs.
+  const [[clock]] = await pool.query("SELECT DATE_FORMAT(UTC_TIMESTAMP()+INTERVAL 8 HOUR+INTERVAL 1 DAY,'%Y-%m-%d') AS future_date");
+  const row = (order, home = '土木学院', away = '机械学院', date = clock.future_date) => [order, date, '17:35', home, away, '樱花人草', ''];
   async function preview(rows, extra = {}, status = 200, token = admin) {
     const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([headers, ...rows]), '赛程');
     const form = new FormData(); form.append('file', new Blob([XLSX.write(book, { type: 'buffer', bookType: 'xlsx' })]), 'schedule.xlsx');
@@ -55,7 +57,7 @@ module.exports = async ({ t, pool, state, request, expectStatus }) => {
   });
   await t.test('确认时重查场序、球队改名和撤销状态，整批保持不变', async () => {
     const p = await preview([row('STALE-1'), row('STALE-2')]);
-    await call('/schedule', { match_type: league, team_a_id: teams[0], team_b_id: teams[1], match_date: '2026-10-20', match_time: '17:35', venue: '樱花人草', field_order: 'STALE-2' });
+    await call('/schedule', { match_type: league, team_a_id: teams[0], team_b_id: teams[1], match_date: clock.future_date, match_time: '17:35', venue: '樱花人草', field_order: 'STALE-2' });
     await confirm(p, 409); assert.equal(await count(), 4);
     const renamed = await preview([row('RENAMED')]);
     await pool.execute('UPDATE team SET team_name=? WHERE id=?', ['土木新名称', teams[0]]); await confirm(renamed, 409);

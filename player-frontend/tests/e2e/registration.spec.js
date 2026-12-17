@@ -37,7 +37,7 @@ test('管理员配置中国时间、三个赛事和多轮名单窗口；球员�
 })
 test('管理员核对截图、截止后退回补正，通过后撤销仍能截止后重提', async () => {
   await query(); await expect(admin.locator('.detail img')).toBeVisible(); expect(await admin.locator('.detail img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0)
-  await admin.getByRole('button', { name: '退回补正', exact: true }).click(); await expect(admin.getByRole('alert')).toContainText('不能为空')
+  await admin.getByRole('button', { name: '退回补正', exact: true }).click(); await admin.getByRole('alertdialog').filter({hasText:'不能为空'}).getByRole('button',{name:'知道了'}).click()
   await admin.getByLabel('审核说明／退回或撤销原因').fill('请上传更清晰的截图'); await admin.getByRole('button', { name: '退回补正', exact: true }).click(); await expect(admin.getByRole('status')).toContainText('申请已退回')
   await admin.goto('/admin-seasons'); await admin.getByLabel('配置赛季').selectOption(String(seasonId)); await expect(admin.getByLabel('个人注册开放时间')).toBeVisible(); await admin.getByLabel('个人注册开放时间').fill(inputTime(-7200000)); await admin.getByLabel('个人注册截止时间').fill(inputTime(-3600000)); await admin.getByRole('button', { name: '保存球员报名设置' }).click(); await expect(admin.getByRole('status')).toContainText('设置已保存')
   await player.getByRole('button', { name: '刷新状态' }).click(); await expect(player.getByRole('heading', { name: '补正学籍材料' })).toBeVisible(); await expect(player.locator('.review-reason')).toContainText('更清晰')

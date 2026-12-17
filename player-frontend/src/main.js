@@ -21,9 +21,12 @@ import { installAppearance, studioEnabled } from '../../shared-ui/appearance.js'
 const router = createRouter({ history: createWebHistory(), scrollBehavior(to,from,saved){return saved || (to.path!==from.path || studioEnabled.value && to.fullPath===from.fullPath ? {top:0}:false)}, routes: [
   { path: '/', redirect: '/dashboard' },
   { path: '/login', component: AuthPage, meta: { guest: true } },
+  { path:'/link-registration',component:()=>import('../../shared-ui/AccountIdentities.vue'),props:{role:'player',registration:true},meta:{public:true} },
+  { path:'/identities',component:()=>import('../../shared-ui/AccountIdentities.vue'),props:{role:'player'} },
   { path: '/register', component: AuthPage, meta: { guest: true } },
   { path: '/dashboard', component: Dashboard },
   { path: '/public', component: PublicTeams, meta: { public: true } },
+  { path:'/public/competitions/:id',component:()=>import('./pages/EditionOverview.vue'),meta:{public:true} },
   { path: '/public/teams/:id', component: PublicTeam, meta: { public: true } },
   { path: '/account', component: AccountPage },
   { path: '/season-registration', component: SeasonRegistration },

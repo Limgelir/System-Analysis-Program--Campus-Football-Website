@@ -56,4 +56,42 @@ module.exports = async ({ t, pool, state, request, expectStatus }) => {
     assert.equal(rows.length, 29); assert.equal(new Set(rows.map(r => r['场序'])).size, 29);
     assert.ok(rows.some(r => r['场序'] === 'A01')); assert.ok(rows.some(r => r['场序'] === 'A30'));
   });
+  await t.test('执法统计 Excel 按赛季和赛事取已确认完赛记录，同名分开、兼任累计', async () => {
+    await require('../../scripts/seedAssignmentExport').confirmStatisticsFixture(pool, f);
+    const endpoint = '/api/match-signups/assignment-board/statistics.xlsx';
+    const exportUrl = endpoint+'?season_id='+f.seasonId;
+    expectStatus(await request(exportUrl), 401, '匿名');
+    const login=await request('/api/referee/login',{body:{student_id:f.refs[0].student_id,password:f.password}});
+    expectStatus(await request(exportUrl,{token:login.data.data.token}),403,'裁判');
+    expectStatus(await request(endpoint,{token}),400,'缺少赛季');
+    async function readBook(url) {
+      const result=await request(url,{token,binary:true});
+      assert.equal(result.status,200); assert.equal(result.headers.get('cache-control'),'no-store');
+      assert.match(result.headers.get('content-type'),/spreadsheetml/);
+      const wb=xlsx.read(result.data);
+      assert.deepEqual(wb.SheetNames,['场次明细','裁判执法统计']);
+      return wb.SheetNames.map(n=>xlsx.utils.sheet_to_json(wb.Sheets[n],{range:5,defval:null}));
+    }
+    const [matches,people]=await readBook(exportUrl+'&page_size=1');
+    assert.deepEqual(matches.map(m=>m['场序']).sort(),['A01','A02','A04','B01']);
+    assert.equal(matches.find(m=>m['场序']==='A04')['计时员'],f.refs[3].name);
+    assert.equal(matches.find(m=>m['场序']==='A02')['第二助理裁判'],'未选派');
+    const totals=people.filter(p=>p['裁判姓名']===f.refs[0].name && p['执法总次数']!==null);
+    assert.deepEqual(totals.map(p=>p['执法总次数']).sort(),[1,4]);
+    assert.equal(people.reduce((n,p)=>n+p['赛事小计'],0),11);
+    const [cup, officials]=await readBook(exportUrl+'&match_type='+encodeURIComponent('足协杯'));
+    assert.deepEqual(cup.map(m=>m['场序']),['B01']);
+    assert.equal(officials.length,1); assert.equal(officials[0]['执法总次数'],2);
+    assert.equal(officials[0]['主裁判'],1); assert.equal(officials[0]['裁判监督'],1);
+    await pool.execute("UPDATE match_schedules SET completion_confirmed_at=NULL WHERE id=?", [f.matches.A04]);
+    await pool.execute("UPDATE match_official_assignments SET referee_id=?,name_snapshot=? WHERE schedule_id=? AND role='assistant1'",
+      [f.refs[4].id,f.refs[4].name,f.matches.A02]);
+    const [revised,counts]=await readBook(exportUrl+'&match_type='+encodeURIComponent('大联赛'));
+    assert.deepEqual(revised.map(m=>m['场序']),['A01','A02']);
+    assert.equal(revised[1]['第一助理裁判'],f.refs[4].name);
+    assert.equal(counts.find(p=>p['裁判姓名']===f.refs[1].name)['第一助理裁判'],1);
+    assert.equal(counts.find(p=>p['裁判姓名']===f.refs[4].name)['第一助理裁判'],1);
+    const [[empty]]=await pool.execute("SELECT id FROM seasons WHERE season_code='EMPTY-CSV'");
+    assert.deepEqual(await readBook(endpoint+'?season_id='+empty.id),[[],[]]);
+  });
 };

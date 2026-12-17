@@ -99,7 +99,7 @@ function buildViewerContext(schedule, viewer = {}) {
     can_edit_supervisor: canEditSupervisor,
     can_proxy_supervisor: Boolean(canProxySupervisor),
     can_read_all_reviews: isAdmin||assignedRoleCodes.includes('supervisor'),
-    can_admin_revise: isAdmin,
+    can_admin_revise: isAdmin && schedule?.postponement_status !== 'pending',
     can_return_main: isAdmin && schedule?.report?.main_report_status === 'submitted' && schedule?.officials?.some(a=>a.role === 'main' && a.source_type === 'system'),
     can_return_supervisor: isAdmin && schedule?.report?.supervisor_review_status === 'submitted' && schedule?.officials?.some(a=>a.role === 'supervisor' && a.source_type === 'system'),
     is_readonly: canView && !canEditMain && !canEditSupervisor

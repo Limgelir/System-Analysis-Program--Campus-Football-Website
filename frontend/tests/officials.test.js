@@ -72,7 +72,7 @@ test('选派API仅在同名冲突且用户明确确认后重试，不吞掉其�
 test('管理员代填只开放裁判员区，系统裁判员仍只读，提交后按钮锁定',()=>{
   const source=fs.readFileSync(new URL('../src/pages/RefereeReportDetail.vue',import.meta.url),'utf8')
   const script=source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .+$/gm,'').replace('export default','const component =')
-  const component=vm.runInNewContext(script+'; component',{console,ReportHistoryPanel:{},MatchDiscipline:{}})
+  const component=vm.runInNewContext(script+'; component',{console,GroupReportDialog:{},ReportHistoryPanel:{},MatchDiscipline:{}})
   const ctx={...component.data(),$route:{name:'AdminScheduleReportDetail'},viewerPermissions:{can_proxy_main:true,can_edit_main:true,can_edit_supervisor:false},viewerRoleCode:'admin',report:{main_report_status:'draft'}}
   for(const [k,f] of Object.entries(component.computed)) if(typeof f==='function') Object.defineProperty(ctx,k,{get:f.bind(ctx)})
   assert.equal(ctx.isProxyMain,true); assert.equal(ctx.canEditMainSection,true); assert.equal(ctx.canEditSupervisorSection,false)
@@ -95,7 +95,7 @@ test('导出请求使用全部当前筛选条件，不再只导出浏览器当�
   const script=source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .+$/gm,'').replace('export default','const component =')
   let calls=0,downloaded
   const component=vm.runInNewContext(script+'; component',{
-    FourthOfficialSheetDialog:{},CompetitionOptions:{},AdminScheduleImport:{},VenueFields:{},AdminMatchSignups:{},SearchableRefereeSelect:{},ListPagination:{},
+    CompletionDialog:{},PostponementDialog:{},FourthOfficialSheetDialog:{},CompetitionOptions:{},AdminScheduleImport:{},GroupReportFinder:{},VenueFields:{},AdminMatchSignups:{},SearchableRefereeSelect:{},ListPagination:{},
     scheduleAPI:{exportFiltered:async query=>{calls++;assert.equal(query.season_id,'5');assert.equal(query.page,'2');return 'full-csv'}},
     downloadBlob:(blob,name)=>{downloaded={blob,name}},exportError:async e=>e.message
   })

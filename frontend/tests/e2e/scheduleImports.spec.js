@@ -41,7 +41,7 @@ for (const mobile of [false, true]) test(`批量赛程和名单CSV完整流程�
   }
   const day = n => new Date(Date.now()+8*3600000+n*86400000).toISOString().slice(0,10)
   const row = (id, name = '土木学院', date = day(1)) => [id, date, '17:35-19:00', name, '机械学院', '樱花人草', '']
-  await upload([row('BAD', undefined, '2026-02-30')]); await expect(panel.getByRole('alert')).toContainText('第 2 行')
+  await upload([row('BAD', undefined, '2026-02-30')]); await page.getByRole('alertdialog').filter({hasText:'第 2 行'}).getByRole('button',{name:'知道了'}).click()
   await expect(panel.getByRole('button', { name: '确认添加 1 场赛程' })).toBeDisabled()
   await panel.getByLabel('五人制裁判安排').check()
   await upload([row('B1', '土木学院队'), ['B2', day(2), '00:00', '建筑学院', '机械学院', '其它', '西区足球场']])

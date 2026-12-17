@@ -4,13 +4,13 @@
 
 赛事设置新增布尔 `enable_sports_training`（默认true）、`enable_football_specialty`（默认false）、可空单项上限 `max_football_specialty_players` 和 `combined_player_limits` 数组。组合格式为 `{ "tags": ["foreign", "football_specialty"], "max": 5 }`，标签可选 `foreign/sports_training/football_specialty`，须选择2—3个已启用且不重复的标签，最多4个唯一组合；同一球员在一组内只计1人。名单增加布尔 `is_football_specialty`；关闭的标签不会在展示DTO中暴露有效标记或参与自动限制。
 
-球员 `POST /api/player/team-applications/:id/submit-manual` 使用申请版本 `If-Match`，仅自动失败且仍有提交权限的申请可调用；重新验证基本资料后进入pending，保存 `auto_review.manual_requested=true`。管理员仍须使用 `override-approve` 并填写原因来通过未满足自动限制的申请。在线名单缺性别返回400 `TEAM_GENDER_REQUIRED`，任何人工通过入口也不能跳过。详见[本地验收说明](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/player-gender-tags-local-verification.md)。
+球员 `POST /api/player/team-applications/:id/submit-manual` 使用申请版本 `If-Match`，仅自动失败且仍有提交权限的申请可调用；重新验证基本资料后进入pending，保存 `auto_review.manual_requested=true`。管理员仍须使用 `override-approve` 并填写原因来通过未满足自动限制的申请。在线名单缺性别返回400 `TEAM_GENDER_REQUIRED`，任何人工通过入口也不能跳过。详见[本地验收说明](player-gender-tags-local-verification.md)。
 
-2026-09-28本地变更：注册学院及学院修改申请的新学院须为共享目录50项之一。球员修改学院必须截图审核；直接修改资料接口不能改变学院。裁判本人 `PUT /api/referee/:id/college` 仍直接保存，与赛季状态独立。迁移0025只自动更新可靠匹配的裁判学院，保留球员原学院；0026新增球员学院审核表。球队自动检查读取当前生效账号学院。详见[学院约定与验收](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/college-selection-verification.md)，本次尚未上线。
+2026-09-28本地变更：注册学院及学院修改申请的新学院须为共享目录50项之一。球员修改学院必须截图审核；直接修改资料接口不能改变学院。裁判本人 `PUT /api/referee/:id/college` 仍直接保存，与赛季状态独立。迁移0025只自动更新可靠匹配的裁判学院，保留球员原学院；0026新增球员学院审核表。球队自动检查读取当前生效账号学院。详见[学院约定与验收](college-selection-verification.md)，本次尚未上线。
 
-2026-09-27补充：赛事可选报名限制、`auto_failed`状态、批准前重查、管理员填写原因人工通过、跨赛事参队明细和学籍详情以[球队自动审核约定](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/team-auto-review-verification.md)为准。新增迁移0023已上线，原数据保留证据见[生产记录](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/team-auto-review-production-verification-20260927.md)。下文早期“外援／运训仅人工审核”等描述由该约定补充。
+2026-09-27补充：赛事可选报名限制、`auto_failed`状态、批准前重查、管理员填写原因人工通过、跨赛事参队明细和学籍详情以[球队自动审核约定](team-auto-review-verification.md)为准。新增迁移0023已上线，原数据保留证据见[生产记录](team-auto-review-production-verification-20260927.md)。下文早期“外援／运训仅人工审核”等描述由该约定补充。
 
-2026-09-18阶段4复核：当前迁移版本0019，球员接口和权限没有新增变化。共用管理员 `POST /api/season` 的 `season_code`、`season_name` 去除首尾空格后均为必填、最多20个Unicode字符；超过时返回400及明确中文原因，不改变当前启用赛季。比赛时间、场地与裁判报名规则见[阶段2接口约定](phase2-signup-contract.md)，综合证据见[阶段4验收](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/phase4-verification.md)。
+2026-09-18阶段4复核：当前迁移版本0019，球员接口和权限没有新增变化。共用管理员 `POST /api/season` 的 `season_code`、`season_name` 去除首尾空格后均为必填、最多20个Unicode字符；超过时返回400及明确中文原因，不改变当前启用赛季。比赛时间、场地与裁判报名规则见[阶段2接口约定](phase2-signup-contract.md)，综合证据见[阶段4验收](phase4-verification.md)。
 
 适用：第1—5批（阶段1—9）。已确认业务规则以 `player-system-requirements.md` 为准。本文明确已实现接口及后续批次的接入约定，标为“后续”的路径目前没有业务路由。
 
@@ -27,7 +27,7 @@
 | POST `/api/player-admin/college-changes/:id/approve` | `If-Match`申请版本；`account_revision`必填，`reason`可选；复核后事务更新学院、审计和提示 |
 | POST `/api/player-admin/college-changes/:id/return` | `If-Match`申请版本；`reason`必填，账号学院不变 |
 
-申请独立于赛季/窗口，最多一条待审；重提须上传截图。非法学院400 `COLLEGE_SELECTION_REQUIRED`，已有待审409 `COLLEGE_CHANGE_PENDING`，状态/版本/账号变化409。截图仅本人/管理员可读、private/no-store。完整规则见[学院审核验收](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/college-change-review-verification.md)。
+申请独立于赛季/窗口，最多一条待审；重提须上传截图。非法学院400 `COLLEGE_SELECTION_REQUIRED`，已有待审409 `COLLEGE_CHANGE_PENDING`，状态/版本/账号变化409。截图仅本人/管理员可读、private/no-store。完整规则见[学院审核验收](college-change-review-verification.md)。
 
 ## 工程与身份
 
@@ -181,7 +181,7 @@
 | 确认结束赛季及清理 | 否 | 否 | 否 | 可执行 |
 | 原裁判报告内部接口 | 否 | 否 | 否 | 沿用原管理员权限 |
 
-公开名单只输出姓名、学院、号码、场上队长、守门员、外援和运训。负责人不必是参赛球员，不要求其本人先通过学籍审核；进入参赛名单的人必须当季审核通过。
+公开名单展示姓名、性别、号码、场上队长和守门员。同队成员按原权限查看学院与已启用的参赛标签。负责人可以由未参赛的人担任，进入参赛名单的人必须当季审核通过。
 
 ## 路径与状态转换
 
@@ -259,15 +259,18 @@
 | GET /api/public/teams/:id | 访客可读：球队资料、当前或历史名单、该队赛程和正式结果 |
 | GET /api/public/matches/:id | 访客可读：本场两队按选定批次的名单，只返回公开字段 |
 | GET /api/player/my-teams?season_id= | 球员本人：is_member、was_member、can_manage；展示分组由前端按赛事拆分 |
-| GET /api/player/team-results/:id | 球员：公开队伍结果加本人my_goals、各场my_goals；不能指定其他player_id |
+| GET /api/player/team-results/:id | 按当前有效名单和管理关系返回球队名单，附全队赛程及本人总进球、各场进球 |
+| GET /api/player/match-rosters/:id | 按本场主客双方各自的名单批次和当时的负责人身份，分别判断可读字段 |
 | GET /api/player/season-registration/history | 球员本人：历次赛季申请ID及赛季名；详情仍按本人权限读取 |
 | GET /api/player-admin/season-settings/:seasonId/cleanup | 管理员：预览赛季、配置revision、total、remaining、材料ID及清理事件，不删除 |
 | POST /api/player-admin/season-settings/:seasonId/cleanup | 管理员：If-Match=配置revision，JSON含confirm_season_name完整名称；确认结束并清理，也用于失败重试 |
-| GET /api/public/scorers?season_id=&league_type= | 预留射手榜，enabled:false、status:not_implemented，无排名数组 |
-| GET /api/public/standings?season_id=&league_type= | 预留积分榜，同上 |
+| GET /api/public/competitions/:id/rankings | 按已发布届次返回管理员已发布的榜单表格。各届初始全部隐藏。核对场数、同分待核原因及逐场核对记录由管理员端提供。 |
+| POST /api/competitions/editions/:id/rankings/preview | 管理员传入当前 revision 和三个布尔开关 visible，取得所选榜单的球员端视图和 preview_token。预览期间沿用已发布设置。 |
+| PUT /api/competitions/editions/:id/rankings | 管理员提交相同的 revision、visible 和 preview_token 后发布。三个开关均为 false 时隐藏全部榜单。预览过期时返回 409。 |
+| GET /api/public/scorers、standings、cleanSheets | 按 competition_id 或 season_id 与 league_type 查询单榜。开放时返回 rows，隐藏时 enabled 为 false。 |
 | GET /api/player-admin/competition-format?season_id=&league_type= | 管理员专用赛程/赛制扩展预留，同上 |
 
-公开名单仅含姓名、学院、号码、队长、守门员、外援/运训及名单行ID，不含学号、球员账号ID、备注、资料快照、材料地址。进球公开字段为球队ID、计分球队ID、当时姓名/号码、类型和分钟标签；内部永久球员ID仅用于本人统计，不在公开进球响应中返回。
+访客和队外球员可读名单行 ID、姓名、性别、号码、队长和守门员标记。同队及当时的负责人可按原权限读取相应批次的学院和参赛标签。添加队员及交接负责人时的精确学号查询沿用原权限。公开进球记录含球队 ID、计分球队 ID、当时姓名和号码、类型及分钟，个人进球统计在服务端关联。
 
 每场返回status=`unpublished | published | revising`。unpublished时result=null；不把默认0:0解释成完赛。result包含home_score、away_score、home_penalty_score、away_penalty_score及goals；点球大战与个人进球分开。my_goals仅累计同team_id及永久player_id的normal/penalty，不计own_goal，不跨赛事合并。
 

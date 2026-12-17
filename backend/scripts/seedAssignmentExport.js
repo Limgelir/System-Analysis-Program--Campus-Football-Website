@@ -2,12 +2,12 @@ const bcrypt = require('bcryptjs');
 const crypto = require('node:crypto');
 
 // Only called by isolated preview/test runners; all people and matches are fictional.
-module.exports = async function seed(c, { active = false } = {}) {
+module.exports = async function seed(c, { active = false, seasonName = '比赛日选派导出验收' } = {}) {
   const suffix = crypto.randomBytes(4).toString('hex');
   const day = offset => new Date(Date.now() + 8 * 3600000 + offset * 86400000).toISOString().slice(0, 10);
   if (active) await c.execute('UPDATE seasons SET is_active=0 WHERE is_active=1');
   const seasonId = (await c.execute('INSERT INTO seasons(season_code,season_name,start_date,end_date,is_active) VALUES (?,?,?,?,?)',
-    ['CSV-' + suffix, '比赛日选派导出验收', '2026-01-01', '2099-12-31', Number(active)]))[0].insertId;
+    ['CSV-' + suffix, seasonName, '2026-01-01', '2099-12-31', Number(active)]))[0].insertId;
   const teams = {};
   for (const type of ['大联赛', '足协杯']) {
     await c.execute('INSERT INTO season_competitions(season_id,league_type) VALUES (?,?)', [seasonId, type]);
@@ -48,4 +48,18 @@ module.exports = async function seed(c, { active = false } = {}) {
   await match('A05', '大联赛', 1, '15:00');
   await match('B01', '足协杯', 0, '23:50');
   return { seasonId, date: day(0), nextDate: day(1), matches, refs, password, externalId };
+};
+
+// Isolated statistics acceptance uses the same assignments, with explicit completion evidence.
+module.exports.confirmStatisticsFixture = async function(c, {matches, refs}) {
+  await c.query("UPDATE match_schedules SET completion_confirmed_at=UTC_TIMESTAMP() WHERE id IN (?)",
+    [[matches.A01, matches.A02, matches.A04]]);
+  await c.execute("UPDATE match_official_assignments SET name_snapshot=? WHERE schedule_id=? AND role='main'", [refs[0].name, matches.A02]);
+  await c.execute("UPDATE match_schedules SET main_referee_id=?, main_referee_name_snapshot=? WHERE id=?",
+    [refs[0].id, refs[0].name, matches.B01]);
+  await c.execute("INSERT INTO match_official_assignments(schedule_id,role,source_type,referee_id,name_snapshot) VALUES (?,'supervisor','system',?,?)",
+    [matches.B01, refs[0].id, refs[0].name]);
+  await c.execute("UPDATE match_reports SET main_report_status='submitted',home_score=3,forfeit_side='away' WHERE schedule_id=?", [matches.B01]);
+  await c.execute("UPDATE match_schedules SET match_date=DATE_SUB(CURRENT_DATE,INTERVAL 7 DAY) WHERE id=?", [matches.A03]);
+  await c.execute("UPDATE match_reports SET main_report_started_at=UTC_TIMESTAMP() WHERE schedule_id=?", [matches.A03]);
 };

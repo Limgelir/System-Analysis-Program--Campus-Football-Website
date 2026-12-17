@@ -28,7 +28,7 @@ test.afterEach(()=>{expect(pageErrors,'浏览器不应出现未捕获 JS 错误'
 
 test('管理员创建启用赛季；裁判提交、驳回、重交、通过；未通过不可选派',async()=>{
   await admin.goto('/admin-seasons');await admin.getByPlaceholder('例如：2025-fall').fill('e2e-season');await admin.getByPlaceholder('例如：2025秋').fill('浏览器验收赛季');
-  await admin.locator('input[type=date]').nth(0).fill('2026-01-01');await admin.locator('input[type=date]').nth(1).fill('2028-12-31');await admin.getByLabel('创建后立即启用该赛季').check();await admin.getByRole('button',{name:'创建赛季',exact:true}).click();await expect(admin.locator('.current-card')).toContainText('浏览器验收赛季');
+  await admin.locator('input[type=date]').nth(0).fill('2026-01-01');await admin.locator('input[type=date]').nth(1).fill('2028-12-31');await admin.getByLabel('创建后立即启用该赛季').check();await admin.getByRole('button',{name:'创建赛季',exact:true}).click();await admin.getByLabel('重新提交材料审核').check();await admin.getByRole('button',{name:'确认创建',exact:true}).click();await expect(admin.locator('.current-card')).toContainText('浏览器验收赛季');
   season=(await api(admin,'/season/current')).data;
   await login(referee,'referee','E2E-1');await referee.getByRole('button',{name:'参加本赛季注册'}).click();await referee.getByLabel('学院',{exact:true}).selectOption('土木工程学院');await referee.getByRole('button',{name:'提交审核',exact:true}).click();await expect(referee.locator('.status-pill').first()).toContainText('审核中');
   const before=await api(admin,`/season-registration/admin/eligible?season_id=${season.id}&query=E2E-1`);expect(before.data.items).toHaveLength(0);
@@ -118,8 +118,8 @@ test('比赛时间在轻量编辑、详情、裁判页同步，午夜合法，�
 test('系统裁判员、裁判监督各自填写；报告提交锁定；图片上传后可追溯',async()=>{
   await referee.goto(`/referee-report/${match.id}`);
   await expect(referee.getByRole('heading',{name:'裁判员填写区',exact:true})).toBeVisible();
-  await referee.locator('input[type=file]').setInputFiles({name:'e2e.png',mimeType:'image/png',buffer:png});
-  await referee.getByRole('button',{name:'上传第四官员记录单',exact:true}).click();await expect(referee.locator('.preview-image')).toBeVisible();
+  await referee.locator('input[type=file]').setInputFiles(['front.png','back.png'].map(name=>({name,mimeType:'image/png',buffer:png})));
+  await expect(referee.locator('.preview-image')).toHaveCount(2);
   await referee.getByRole('button',{name:'提交裁判员区',exact:true}).click();await expect(referee.getByRole('heading',{name:'裁判员区（只读）',exact:true})).toBeVisible();
   await login(supervisor,'referee','E2E-5');await supervisor.goto(`/referee-report/${match.id}`);const scores=supervisor.locator('.review-item input[type=number]');await expect(scores).toHaveCount(4);for(let i=0;i<4;i++)await scores.nth(i).fill('8.5');await supervisor.getByRole('button',{name:'提交裁判监督区',exact:true}).click();await expect(supervisor.getByRole('button',{name:'提交裁判监督区',exact:true})).toHaveCount(0);
   await admin.goto(`/admin-schedule/${match.id}`);await expect(admin.getByText(/已锁定|锁定/).first()).toBeVisible();
@@ -130,8 +130,8 @@ test('管理员修订仍锁定、退回才解锁、重提和历史图片；非�
   await admin.goto(`/admin-schedule/${match.id}/report`);await admin.getByLabel('原因（必填，最多 500 字）').fill('浏览器验收修订');await admin.getByRole('button',{name:'进入管理员修订',exact:true}).click();await admin.getByRole('button',{name:'确认继续',exact:true}).click();await admin.getByRole('button',{name:/保存裁判员区修订/}).click();await expect(admin.locator('.report-notice')).toContainText('修订');
   await admin.getByLabel('原因（必填，最多 500 字）').fill('请裁判员核对后重提');await admin.getByRole('button',{name:'退回重填',exact:true}).click();await admin.getByRole('button',{name:'确认继续',exact:true}).click();await expect(admin.locator('.return-notice').first()).toContainText('请裁判员核对后重提');
   await referee.reload();await expect(referee.getByRole('heading',{name:'裁判员填写区',exact:true})).toBeVisible();await referee.getByRole('button',{name:'提交裁判员区',exact:true}).click();await expect(referee.getByRole('heading',{name:'裁判员区（只读）',exact:true})).toBeVisible();
-  await admin.reload();await admin.getByLabel('操作对象').selectOption('image');await admin.getByLabel('原因（必填，最多 500 字）').fill('移除当前测试图，保留历史');await admin.getByRole('button',{name:'进入管理员修订',exact:true}).click();await admin.getByRole('button',{name:'确认继续',exact:true}).click();await admin.getByRole('button',{name:'删除第四官员记录单',exact:true}).click();await admin.getByRole('button',{name:'确认移除当前图片',exact:true}).click();await expect(admin.locator('.preview-image')).toHaveCount(0);
-  await admin.getByRole('button',{name:'查看裁判员区历史'}).click();await admin.getByRole('button',{name:'查看前后内容'}).first().click();await admin.getByRole('button',{name:'查看操作前图片'}).click();await expect(admin.getByAltText('操作前第四官员记录单历史图片')).toBeVisible();
+  await admin.reload();await admin.getByLabel('操作对象').selectOption('image');await admin.getByLabel('原因（必填，最多 500 字）').fill('移除当前测试图，保留历史');await admin.getByRole('button',{name:'进入管理员修订',exact:true}).click();await admin.getByRole('button',{name:'确认继续',exact:true}).click();await admin.getByRole('button',{name:'移除第 2 张'}).click();await admin.getByRole('button',{name:'移除第 1 张'}).click();await admin.getByRole('button',{name:'保存图片修订'}).click();await expect(admin.locator('.report-notice')).toContainText('图片修订已保存');await expect(admin.locator('.preview-image')).toHaveCount(0);
+  await admin.getByRole('button',{name:'查看裁判员区历史'}).click();await admin.getByRole('button',{name:'查看前后内容'}).first().click();await admin.getByRole('button',{name:'查看操作前图片 1',exact:true}).click();await expect(admin.getByAltText('操作前历史记录单 1')).toBeVisible();
   const unauthorized=await admin.request.get(`/api/files/report/${match.id}/fourth-official-image`);expect(unauthorized.status()).toBe(401);
   await admin.goto(`/admin-schedule/${externalMatch.id}/report`);await expect(admin.getByText(/代非系统裁判员填写：/)).toBeVisible();await expect(admin.getByRole('button',{name:'退回重填',exact:true})).toHaveCount(0);await admin.getByRole('button',{name:'提交裁判员区',exact:true}).click();await expect(admin.getByRole('heading',{name:'裁判员区（只读）',exact:true})).toBeVisible();
 })
@@ -167,9 +167,10 @@ test('双页面同版本修订冲突保留输入，图片替换保留旧图历�
   const images=[];
   for(let i=0;i<2;i++){
     await admin.reload();await admin.getByLabel('操作对象').selectOption('image');await admin.getByLabel('原因（必填，最多 500 字）').fill('替换测试图 '+i);await admin.getByRole('button',{name:'进入管理员修订',exact:true}).click();await admin.getByRole('button',{name:'确认继续',exact:true}).click();
-    await admin.locator('input[type=file]').setInputFiles({name:`replacement${i}.png`,mimeType:'image/png',buffer:png});await admin.getByRole('button',{name:i===0?'上传第四官员记录单':'替换第四官员记录单',exact:true}).click();await expect(admin.locator('.report-notice')).toBeVisible();await expect(admin.locator('.preview-image')).toBeVisible();images.push(await admin.locator('.preview-image').getAttribute('src'));
+    if(i)await admin.getByRole('button',{name:'移除第 1 张'}).click();
+    await admin.locator('input[type=file]').setInputFiles({name:`replacement${i}.png`,mimeType:'image/png',buffer:png});await admin.getByRole('button',{name:'保存图片修订',exact:true}).click();await expect(admin.locator('.report-notice')).toBeVisible();await expect(admin.locator('.preview-image')).toBeVisible();images.push(await admin.locator('.preview-image').getAttribute('src'));
   }
-  await admin.getByRole('button',{name:'查看裁判员区历史'}).click();await admin.getByRole('button',{name:'查看前后内容'}).first().click();await admin.getByRole('button',{name:'查看操作前图片'}).click();await admin.getByRole('button',{name:'查看操作后图片'}).click();await expect(admin.getByAltText('操作前第四官员记录单历史图片')).toBeVisible();await expect(admin.getByAltText('操作后第四官员记录单历史图片')).toBeVisible();
+  await admin.getByRole('button',{name:'查看裁判员区历史'}).click();await admin.getByRole('button',{name:'查看前后内容'}).first().click();await admin.getByRole('button',{name:'查看操作前图片 1',exact:true}).click();await admin.getByRole('button',{name:'查看操作后图片'}).click();await expect(admin.getByAltText('操作前历史记录单 1')).toBeVisible();await expect(admin.getByAltText('操作后历史记录单 1')).toBeVisible();
 })
 
 test('390px 手机宽度关键页面无整页横向溢出，筛选与报告历史可操作',async({browser})=>{
@@ -224,7 +225,7 @@ test('手机390px完整报名修改撤回与未注册提示，旧页面冲突保
   const card=phone.locator(`[data-schedule-id="${signupMatchId}"]`);await card.getByLabel('裁判监督',{exact:true}).check();await card.getByRole('button',{name:'提交报名',exact:true}).click();await expect(card).toContainText('当前意向：裁判监督');
   const stale=await pageFor(browser);await login(stale,'referee','E2E-2');await stale.goto('/referee-signups');await selectSignupCompetition(stale);const staleCard=stale.locator(`[data-schedule-id="${signupMatchId}"]`);await staleCard.getByLabel('第四官员',{exact:true}).check();
   await card.getByLabel('助理裁判员',{exact:true}).check();await card.getByRole('button',{name:'保存意向',exact:true}).click();await expect(card).toContainText('助理裁判员、裁判监督');
-  await staleCard.getByRole('button',{name:'保存意向',exact:true}).click();await expect(stale.getByRole('alert')).toContainText('报名状态已更新');await expect(staleCard.getByLabel('第四官员',{exact:true})).toBeChecked();
+  await staleCard.getByRole('button',{name:'保存意向',exact:true}).click();await stale.getByRole('alertdialog').filter({hasText:'报名状态已更新'}).getByRole('button',{name:'知道了'}).click();await expect(staleCard.getByLabel('第四官员',{exact:true})).toBeChecked();
   await expect.poll(()=>phone.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();await phone.screenshot({path:'test-results/mobile-match-signup.png',fullPage:true});
   await card.getByRole('button',{name:'撤回报名',exact:true}).click();await expect(card).toContainText('已撤回');
   const unregistered=await pageFor(browser);await login(unregistered,'referee','E2E-7');await unregistered.goto('/referee-signups');await selectSignupCompetition(unregistered);await expect(unregistered.getByText('尚未完成本赛季注册',{exact:false}).first()).toBeVisible();await expect(unregistered.locator(`[data-schedule-id="${signupMatchId}"]`).getByRole('button',{name:'提交报名',exact:true})).toBeDisabled();
@@ -305,23 +306,23 @@ test('历史补录选择后来上传名单，裁判可填红黄牌；已开始�
   const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10),yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
   const source=(await api(admin,'/schedule','POST',{match_type:'足协杯',team_a_id:teams[0],team_b_id:teams[1],match_date:yesterday,match_time:'16:00',field_order:'补录浏览器A1',main_referee_id:refIds[0]})).data;
   await referee.goto('/referee-report/'+source.id);await referee.getByRole('button',{name:'新增红黄牌',exact:true}).click();
-  await expect(referee.locator('.card-item select').nth(1).locator('option')).toHaveCount(1);
-  // Save an empty draft first to reproduce an already-started report with missing rosters.
-  await referee.locator('.card-item').getByRole('button',{name:'删除',exact:true}).click();
-  const report=(await api(admin,'/report/schedule/'+source.id)).data;
-  const save=await referee.request.post('/api/report/schedule/'+source.id+'/main',{headers:{Authorization:'Bearer '+tokens[0],'If-Match':String(report.sections.main.revision)},data:{home_score:0,away_score:0,goals:[],cards:[]}});expect(save.ok(),await save.text()).toBeTruthy();
+  const person=referee.locator('.card-item').getByLabel('吃牌人员');
+  await expect(person.locator('option').filter({hasText:'#'})).toHaveCount(0);
+  await person.selectOption({label:await person.locator('option').filter({hasText:'领队 ·'}).innerText()});
+  await referee.getByRole('button',{name:'保存裁判员区',exact:true}).click();
+  await expect(referee.locator('.report-notice')).toContainText('保存成功');
   await admin.goto('/admin-schedule/'+source.id);const card=admin.locator('.match-roster-card');
   await expect(card).toContainText('报告已开始时只允许补齐缺失的一方');
   const home=card.locator('article').nth(0),away=card.locator('article').nth(1);
   await expect(home).toContainText('没有可用名单');await home.getByLabel('选择主队名单').selectOption({index:1});await home.getByLabel('切换理由').fill('补录昨日比赛，按原始名单补齐主队');await home.getByRole('button',{name:'补齐此队比赛名单',exact:true}).click();
   await expect(card.getByRole('status')).toContainText('已补齐');await expect(home.locator('form')).toHaveCount(0);await expect(away.locator('form')).toBeVisible();
-  await referee.reload();await referee.getByRole('button',{name:'新增红黄牌',exact:true}).click();await referee.locator('.card-item select').nth(1).selectOption({index:1});await expect(referee.locator('.card-item select').nth(1)).not.toHaveValue('');
+  await referee.reload();await referee.getByRole('button',{name:'新增红黄牌',exact:true}).click();const restored=referee.locator('.card-item').last().getByLabel('吃牌人员');await restored.selectOption({label:await restored.locator('option').filter({hasText:'#'}).first().innerText()});await expect(restored).not.toHaveValue('');
   await admin.setViewportSize({width:390,height:844});await away.getByLabel('选择客队名单').selectOption({index:1});await away.getByLabel('切换理由').fill('补录昨日比赛，按原始名单补齐客队');await away.getByRole('button',{name:'补齐此队比赛名单',exact:true}).click();await expect(away.locator('form')).toHaveCount(0);
   await expect.poll(()=>admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();await admin.screenshot({path:'test-results/roster-backfill-mobile.png',fullPage:true});
   await admin.setViewportSize({width:1440,height:1000});
 });
 
-test('开球前已有报名、选派和报告仍能删除，取消确认保留比赛，已开球按钮禁用',async()=>{
+test('未开赛及已结束比赛均能删除，取消确认保留比赛，删除后公开结果消失',async()=>{
   const date=new Date(Date.now()+8*3600000+2*86400000).toISOString().slice(0,10);
   const future=(await api(admin,'/schedule','POST',{match_type:'足协杯',team_a_id:teams[0],team_b_id:teams[1],match_date:date,match_time:'17:35',field_order:'删除验收F1',main_referee_id:refIds[0],supervisor_required:false})).data;
   await api(referee,'/match-signups/'+future.id,'PUT',{action:'save',intentions:['main'],revision:0,schedule_revision:future.schedule_revision},tokens[0]);
@@ -340,7 +341,13 @@ test('开球前已有报名、选派和报告仍能删除，取消确认保留�
   await expect(admin.locator('.alert.success')).toContainText('已删除');
   const gone=await admin.request.get('/api/schedule/'+future.id,{headers:{Authorization:'Bearer '+adminToken}});expect(gone.status()).toBe(404);
   const past=admin.locator('tr').filter({has:admin.getByRole('cell',{name:'纪律A1',exact:true})});
-  await expect(past.getByRole('button',{name:'删除',exact:true})).toBeDisabled();
-  await expect(past.getByRole('button',{name:'删除',exact:true})).toHaveAttribute('title','已到开球时间，不能删除比赛');
+  await expect(past.getByRole('button',{name:'删除',exact:true})).toBeEnabled();
+  admin.once('dialog',async dialog=>{expect(dialog.message()).toContain('无论比赛是否结束');expect(dialog.message()).toContain('不再计入任何统计');await dialog.dismiss()});
+  await past.getByRole('button',{name:'删除',exact:true}).click();await expect(past).toBeVisible();
+  const published=(await api(admin,'/public/teams/'+teams[0])).data.matches.find(m=>m.field_order==='纪律A1');
+  expect(published.result).toBeTruthy();
+  admin.once('dialog',dialog=>dialog.accept());
+  await past.getByRole('button',{name:'删除',exact:true}).click();await expect(past).toHaveCount(0);
+  expect((await api(admin,'/public/teams/'+teams[0])).data.matches.some(m=>m.id===published.id)).toBe(false);
   admin.on('dialog',dialog=>dialog.accept());
 });

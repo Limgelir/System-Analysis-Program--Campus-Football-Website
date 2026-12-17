@@ -1,4 +1,4 @@
-name: Verify campus football website
+name: Verify release
 on:
   push:
   pull_request:
@@ -29,8 +29,8 @@ jobs:
       DB_PORT: 3306
       DB_USER: root
       DB_PASSWORD: ci-isolated-mysql-only
-      DB_NAME: campus_football_course
-      TEST_DB_NAME: campus_football_course_ci_test
+      DB_NAME: referee_system
+      TEST_DB_NAME: tj_refweb_ci_test
       JWT_SECRET: ci-only-not-a-production-secret-9f5a6c28
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

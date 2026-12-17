@@ -108,14 +108,14 @@ class ReportService {
     );
 
     const [cards] = await connection.execute(
-      `SELECT c.id, c.report_id, c.team_id, c.team_player_id, c.card_type,
+      `SELECT c.id, c.report_id, c.team_id, c.team_player_id, c.manager_key, c.manager_name, c.card_type,
               c.minute_base, c.minute_extra, c.minute_label, c.description,
               p.jersey_number AS player_jersey_number,
-              p.player_name,
+              COALESCE(c.manager_name,p.player_name) AS player_name,
               p.remark AS player_remark,
               p.roster_batch_id
        FROM match_cards c
-       INNER JOIN team_player p ON p.id = c.team_player_id AND p.team_id = c.team_id
+       LEFT JOIN team_player p ON p.id = c.team_player_id AND p.team_id = c.team_id
        WHERE c.report_id = ?
        ORDER BY c.minute_base ASC, c.minute_extra ASC, c.id ASC`,
       [reportId]
@@ -165,7 +165,21 @@ class ReportService {
         ? reviews
         : reviews.filter(review => viewerContext.viewer_role_codes.includes(review.target_role));
 
+      let scorePrefill = null;
+      const report = scheduleWithViewer.report;
+      if (schedule.completion?.score && viewerContext.viewer_permissions.can_edit_main && report.main_report_status==='draft' &&
+          !report.home_score && !report.away_score && !report.home_penalty_score && !report.away_penalty_score &&
+          report.forfeit_side==='none' && !goals.length && !stats.length && !cards.length && !sections.main.original_submission &&
+          schedule.completion.source!=='result') {
+        const [[history]] = await connection.execute(`SELECT
+          EXISTS(SELECT 1 FROM report_section_history WHERE report_id=? AND section='main' AND operation IN ('save','baseline','submit','revise','return'))
+          OR EXISTS(SELECT 1 FROM report_actor_events WHERE report_id=? AND operation='save_main') has_content,
+          EXISTS(SELECT 1 FROM report_section_history WHERE report_id=? AND section='main' AND operation IN ('upload_image','remove_image')) image_history`,
+          [reportId,reportId,reportId]);
+        if (!history.has_content && (!report.main_report_started_at || history.image_history)) scorePrefill=schedule.completion.score;
+      }
       const response = {
+        manual_score_prefill: scorePrefill,
         schedule: scheduleWithViewer,
         report: scheduleWithViewer.report,
         stats,
@@ -234,11 +248,6 @@ class ReportService {
     );
   }
 
-  async getMatchRosterBatchByTeam(connection, schedule) {
-    const rows = await require('./matchRosterService').read(connection, schedule);
-    return new Map(rows.map(row => [row.team_id, row.roster_batch_id]));
-  }
-
   async getTeamPlayerLookup(connection, playerIds = []) {
     if (!Array.isArray(playerIds) || playerIds.length === 0) {
       return new Map();
@@ -246,7 +255,7 @@ class ReportService {
 
     const placeholders = buildInClausePlaceholders(playerIds);
     const [rows] = await connection.execute(
-      `SELECT id, team_id, roster_batch_id, jersey_number, player_name
+      `SELECT id, team_id, roster_batch_id, jersey_number, player_name, player_account_id, import_person_id
        FROM team_player
        WHERE id IN (${placeholders})`,
       playerIds
@@ -257,6 +266,7 @@ class ReportService {
         Number(row.id),
         {
           id: Number(row.id),
+          player_account_id: row.player_account_id, import_person_id: row.import_person_id,
           team_id: Number(row.team_id),
           roster_batch_id: Number(row.roster_batch_id),
           jersey_number: row.jersey_number || null,
@@ -280,7 +290,7 @@ class ReportService {
     }
 
     const [cards] = await connection.execute(
-      `SELECT team_id, team_player_id, card_type, minute_base, minute_extra, minute_label, description
+      `SELECT team_id, team_player_id, manager_key, manager_name, card_type, minute_base, minute_extra, minute_label, description
        FROM match_cards
        WHERE report_id = ?
        ORDER BY minute_base ASC, minute_extra ASC, id ASC`,
@@ -303,21 +313,46 @@ class ReportService {
   }
 
 
-  async validateMainReportState(connection, schedule, reportId, body = {}) {
+  async validateMainReportState(connection, schedule, reportId, body = {}, allowMissingGoals = false) {
     const existingState = await this.loadPersistedMainReportState(connection, reportId);
     const normalizedState = normalizeMainReportState(body, existingState);
     const teamContext = buildTeamContext(schedule);
 
-    validateCardTeams(normalizedState.cards, teamContext);
+
     validateGoalTeams(normalizedState.goals, teamContext);
     validateGoalRecordLimit(normalizedState.goals, teamContext);
-    validateReportResult(normalizedState, teamContext);
+    validateReportResult(normalizedState, teamContext, allowMissingGoals);
 
     const selectedPlayerIds = Array.from(collectSelectedPlayerIds(normalizedState.cards, normalizedState.goals));
     const grandfatheredPlayerIds = await this.getExistingReportPlayerIds(connection, reportId);
-    const latestRosterBatchByTeam = await this.getMatchRosterBatchByTeam(connection, schedule);
+    const rosters = await require('./matchRosterService').read(connection,schedule);
+    const latestRosterBatchByTeam = new Map(rosters.map(r => [r.team_id,r.roster_batch_id]));
+    const keyFor = require('../utils/disciplineEngine').playerKey;
+    const managerCards=normalizedState.cards.filter(card=>card.manager_key);
+    const managerKeys=new Map();
+    for (const key of new Set(managerCards.map(card=>card.manager_key))) {
+      const [team,person]=key.split(':');
+      if (!person.startsWith('i')) {managerKeys.set(key,key);continue;}
+      const [[identity]]=await connection.execute('SELECT player_id FROM imported_player_identities WHERE id=?',[Number(person.slice(1))]);
+      managerKeys.set(key,identity?.player_id ? keyFor(Number(team),identity.player_id) : key);
+    }
+    for (const card of managerCards) {
+      const roster = rosters.find(r => r.team_id === card.team_id);
+      const previous = existingState.cards.find(c => c.team_id === card.team_id && c.manager_key === card.manager_key);
+      if (previous) card.manager_name = previous.manager_name;
+      else if (roster?.manager?.key === card.manager_key) card.manager_name = roster.manager.player_name;
+      else throw createBusinessError('请选择本场所选队伍的领队');
+      const alsoPlayer = roster?.players.find(p => keyFor(card.team_id,p.player_account_id,p.id,p.import_person_id) === managerKeys.get(card.manager_key));
+      if (alsoPlayer && !previous) throw createBusinessError('该领队也在球员名单中，请选择其球员记录');
+      if (alsoPlayer && normalizedState.cards.some(c=>c.team_player_id===alsoPlayer.id)) throw createBusinessError('同一人不能以两种身份重复记牌');
+    }
     const playerLookup = await this.getTeamPlayerLookup(connection, selectedPlayerIds);
 
+    validateCardTeams(normalizedState.cards,teamContext,card=>{
+      if(card.manager_key)return managerKeys.get(card.manager_key);
+      const p=playerLookup.get(card.team_player_id);
+      return keyFor(card.team_id,p?.player_account_id,card.team_player_id,p?.import_person_id);
+    });
     validateSelectedPlayers({
       cards: normalizedState.cards,
       goals: normalizedState.goals,

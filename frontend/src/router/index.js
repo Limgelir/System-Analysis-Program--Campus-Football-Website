@@ -26,12 +26,17 @@ import {
 } from '../utils/auth'
 
 const routes = [
+  {path:'/admin-missing-main-reports', name:'AdminMissingMainReports', component:()=>import('../pages/AdminMissingMainReports.vue'), meta:{requiresAuth:true,role:ADMIN_ROLE}},
   ...(__APPEARANCE_DEV_SERVER__ ? [{
     path: '/glass-preview',
     name: 'GlassPreview',
     component: () => import('../pages/GlassPreview.vue')
   }] : []),
   {path:'/admin-assignments',name:'AdminAssignments',component:()=>import('../pages/AdminAssignments.vue'),meta:{requiresAuth:true,role:ADMIN_ROLE}},
+  {path:'/referee-link-registration',component:()=>import('../../../shared-ui/AccountIdentities.vue'),props:{role:'referee',registration:true}},
+  {path:'/referee-identities',component:()=>import('../../../shared-ui/AccountIdentities.vue'),props:{role:'referee'},meta:{requiresAuth:true,role:REFEREE_ROLE}},
+  {path:'/admin-account-lifecycle',component:()=>import('../pages/AdminAccountLifecycle.vue'),meta:{requiresAuth:true,role:ADMIN_ROLE}},
+  {path:'/admin-editions',component:()=>import('../pages/AdminEditions.vue'),meta:{requiresAuth:true,role:ADMIN_ROLE}},
   {path:'/admin-discipline',name:'AdminDiscipline',component:()=>import('../pages/AdminDiscipline.vue'),meta:{requiresAuth:true,role:ADMIN_ROLE}},
   {path:'/referee-signups',name:'RefereeMatchSignups',component:()=>import('../pages/RefereeMatchSignups.vue'),meta:{requiresAuth:true,role:REFEREE_ROLE}},
   { path: '/admin-team-applications', name: 'AdminTeamApplications', component: AdminTeamApplications, meta: { requiresAuth: true, role: ADMIN_ROLE } },

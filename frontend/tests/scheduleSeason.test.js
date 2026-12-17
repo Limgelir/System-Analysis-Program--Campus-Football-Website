@@ -10,7 +10,7 @@ const source = readFileSync(new URL('../src/pages/AdminSchedule.vue', import.met
 const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, '').replace('export default', 'return')
 function makeVm(scheduleAPI, query = {}, teamAPI = { getSeasonTeams: async () => ({ data: { teams: [] } }) }) {
-  const component = new Function('scheduleAPI', 'teamAPI', 'SearchableRefereeSelect', 'ListPagination', 'matchTimeError', 'VenueFields', 'AdminMatchSignups', 'venueText', 'CompetitionOptions', 'AdminScheduleImport', 'FourthOfficialSheetDialog', script)(scheduleAPI, teamAPI, {}, {}, matchTimeError, {}, {}, value=>value.venue, {}, {}, {})
+  const component = new Function('scheduleAPI', 'teamAPI', 'SearchableRefereeSelect', 'ListPagination', 'matchTimeError', 'VenueFields', 'AdminMatchSignups', 'venueText', 'CompetitionOptions', 'AdminScheduleImport', 'FourthOfficialSheetDialog', 'PostponementDialog', 'CompletionDialog', 'GroupReportFinder', script)(scheduleAPI, teamAPI, {}, {}, matchTimeError, {}, {}, value=>value.venue, {}, {}, {})
   const vm = { ...component.data(), $route: { query }, $router: { push: value => value } }
   for (const [key, method] of Object.entries(component.methods)) vm[key] = method.bind(vm)
   for (const [key, value] of Object.entries(component.computed)) {
@@ -129,15 +129,16 @@ test('撤销球队退出正式列表后，原赛程轻量编辑仍保留双方�
   assert.deepEqual(vm.teams,active)
 })
 
-test('开球前已报名、已选派及已提交报告可删除；浏览器时区不影响服务器截止', () => {
+test('任何比赛状态及时间待定均可删除，无开球时间倒计时限制', () => {
   const {vm}=makeVm({})
   const match={id:1,main_referee_id:2,signup_count:5,report_main_status:'submitted',
     deleteReceivedAt:performance.now(),delete_state:{can_delete:true,checked_at:'2026-09-24T17:34:00+08:00',kickoff_at:'2026-09-24T17:35:00+08:00'}}
   assert.equal(vm.canDeleteSchedule(match),true)
   match.deleteReceivedAt-=61000
-  assert.equal(vm.canDeleteSchedule(match),false)
-  assert.match(vm.deleteScheduleReason(match),/已到开球/)
-  assert.equal(vm.canDeleteSchedule({...match,delete_state:{can_delete:false,reason_message:'请先补齐开球时间'}}),false)
+  assert.equal(vm.canDeleteSchedule(match),true)
+  assert.equal(vm.canDeleteSchedule({...match,match_time:null,delete_state:{can_delete:true}}),true)
+  assert.equal(vm.canDeleteSchedule({...match,delete_state:{can_delete:false,reason_message:'赛程不存在'}}),false)
+  assert.equal(vm.canDeleteSchedule({...match,delete_state:undefined}),false)
 })
 
 test('删除确认告知关联记录范围，取消不发请求，确认携带赛程版本', async () => {
@@ -147,7 +148,7 @@ test('删除确认告知关联记录范围，取消不发请求，确认携带�
   vm.getDisplayTeams=()=> '甲 vs 乙';vm.getDisplayDate=()=> '2026-09-24';vm.displayMatchTime=()=> '17:35';vm.loadSchedules=async()=>{}
   const previous=globalThis.window
   try{
-    globalThis.window={confirm:message=>{assert.match(message,/报名历史、选派、报告与附件/);return false}}
+    globalThis.window={confirm:message=>{assert.match(message,/报名历史、选派、报告与附件/);assert.match(message,/无论比赛是否结束/);assert.match(message,/不再计入任何统计/);assert.match(message,/删除后不可恢复/);return false}}
     await vm.handleDeleteSchedule(match);assert.equal(calls.length,0)
     globalThis.window.confirm=()=>true
     await vm.handleDeleteSchedule(match);assert.deepEqual(calls,[[8,3]])

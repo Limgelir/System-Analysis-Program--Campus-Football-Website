@@ -48,7 +48,9 @@ module.exports = async ({ t, pool, call, players, settings, create, member, get,
     await review('override-approve', { reason: '组委会同意合并人数特例' });
     app = current(); assert.equal(app.application.status, 'approved'); assert.equal(app.auto_review.override.failed_review.manual_requested, true);
     const publicTeam = await call('/api/public/teams/' + app.application.team_id, undefined, null);
-    assert.equal(publicTeam.players.filter(p => p.is_football_specialty).length, 2);
+    assert.ok(publicTeam.players.every(p=>!Object.hasOwn(p,'is_football_specialty') && !Object.hasOwn(p,'college')));
+    const internal=await call('/api/player/team-results/'+app.application.team_id, undefined, players[0].token);
+    assert.equal(internal.players.filter(p=>p.is_football_specialty).length,2);
     assert.equal(publicTeam.players.some(p => p.is_sports_training), false);
     await settings({ enable_sports_training: false, enable_football_specialty: false });
     const hidden = await adminGet();
@@ -61,14 +63,15 @@ module.exports = async ({ t, pool, call, players, settings, create, member, get,
     const [[stored]] = await pool.execute('SELECT COUNT(*) n FROM team_player WHERE team_id=? AND is_football_specialty=1', [app.application.team_id]);
     assert.equal(stored.n, 2);
     await settings({ enable_sports_training: false, enable_football_specialty: true });
-    assert.equal((await call('/api/public/teams/' + app.application.team_id, undefined, null)).players.filter(p => p.is_football_specialty).length, 2);
+    const restored = await call('/api/player/team-results/' + app.application.team_id, undefined, players[0].token);
+    assert.equal(restored.players.filter(p => p.is_football_specialty).length, 2);
     const formal = await call('/api/player/teams/' + app.application.team_id, undefined, players[0].token);
     let change = await call(`/api/player/teams/${formal.team.id}/roster-changes`, {}, players[0].token, 'POST', formal.team.revision, 201, { 'Idempotency-Key': require('node:crypto').randomUUID() });
     assert.equal(change.members.filter(p => p.is_football_specialty).length, 2);
     change = await call(`/api/player/team-applications/${change.application.id}/submit`, {}, players[0].token, 'POST', change.application.revision);
     const check = await adminGet(change.application.id);
     await call(`/api/player-admin/team-applications/${change.application.id}/approve`, { review_token: check.review_token }, admin, 'POST', check.application.revision);
-    assert.equal((await call('/api/public/teams/' + formal.team.id, undefined, null)).players.filter(p => p.is_football_specialty).length, 2);
+    assert.equal((await call('/api/player/team-results/' + formal.team.id, undefined, players[0].token)).players.filter(p => p.is_football_specialty).length, 2);
   });
   await t.test('0030重复迁移保留性别、账号、标签与审核证据', async () => {
     const tables = ['player_accounts', 'team_applications', 'team_application_members', 'team_application_events', 'team_player', 'season_competitions'];

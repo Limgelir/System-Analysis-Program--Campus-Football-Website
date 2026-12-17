@@ -120,7 +120,10 @@ function normalizeScoreFields(body = {}, existingState = {}) {
 function normalizeCardEntry(card, index) {
   const contextLabel = `第 ${index + 1} 条红黄牌记录`;
   const teamId = ensureNonNegativeInteger(card?.team_id, `${contextLabel}的队伍`, { defaultValue: null });
-  const teamPlayerId = ensureNonNegativeInteger(card?.team_player_id, `${contextLabel}的球员`, { defaultValue: null });
+  const managerKey = card?.manager_key;
+  if (managerKey != null && (typeof managerKey !== 'string' || !/^\d+:[pi]\d+$/.test(managerKey) || card.team_player_id != null))
+    throw createBusinessError('每条红黄牌只能选择一位本队球员或领队');
+  const teamPlayerId = managerKey ? null : ensureNonNegativeInteger(card?.team_player_id, `${contextLabel}的球员`, { defaultValue: null });
   const cardType = toNullableString(card?.card_type);
 
   if (!CARD_TYPES.has(cardType)) {
@@ -133,6 +136,7 @@ function normalizeCardEntry(card, index) {
 
   return {
     team_id: teamId,
+    manager_key: managerKey || null,
     team_player_id: teamPlayerId,
     card_type: cardType,
     ...minute,
@@ -207,7 +211,7 @@ function normalizeMainReportState(body = {}, existingState = {}) {
   };
 }
 
-function validateReportResult(state, teamContext) {
+function validateReportResult(state, teamContext, allowMissingGoals = false) {
   if (state.forfeit_side && state.forfeit_side !== 'none') {
     if (state.goals.length) throw createBusinessError('弃权比赛不能填写进球记录，请先清空进球说明', { code: 'FORFEIT_GOALS_NOT_ALLOWED' });
     if (state.home_penalty_score !== 0 || state.away_penalty_score !== 0) {
@@ -215,7 +219,7 @@ function validateReportResult(state, teamContext) {
     }
     return;
   }
-  validateGoalCountAgainstScore(state.goals, teamContext, state.home_score, state.away_score);
+  validateGoalCountAgainstScore(state.goals, teamContext, state.home_score, state.away_score, allowMissingGoals);
 }
 
 function buildTeamContext(schedule = {}) {
@@ -233,16 +237,16 @@ function buildTeamContext(schedule = {}) {
   };
 }
 
-function validateCardTeams(cards, teamContext) {
+function validateCardTeams(cards, teamContext, identity = card => card.manager_key || card.team_id+':r'+card.team_player_id) {
   const counts=new Map();
   for(const card of cards){
-    const key=card.team_id+':'+card.team_player_id;
+    const key=identity(card);
     if(!counts.has(key))counts.set(key,{yellow:0,red:0,second_yellow_red:0});
     counts.get(key)[card.card_type]++;
   }
   for(const count of counts.values()){
-    if(count.red+count.second_yellow_red>1||count.yellow>2)throw createBusinessError('同一球员每场最多一次罚下、两张黄牌，请检查重复记录');
-    if(count.yellow===2&&!count.second_yellow_red)throw createBusinessError('同一球员两次黄牌请明确记录“两黄变红”');
+    if(count.red+count.second_yellow_red>1||count.yellow>2)throw createBusinessError('同一人每场最多一次罚下、两张黄牌，请检查重复记录');
+    if(count.yellow===2&&!count.second_yellow_red)throw createBusinessError('同一人两次黄牌请明确记录“两黄变红”');
   }
 
   cards.forEach((card, index) => {
@@ -285,7 +289,7 @@ function validateGoalTeams(goals, teamContext) {
   });
 }
 
-function validateGoalCountAgainstScore(goals, teamContext, homeScore, awayScore) {
+function validateGoalCountAgainstScore(goals, teamContext, homeScore, awayScore, allowMissingGoals = false) {
   const goalCountByTeam = new Map([
     [teamContext.home_team_id, 0],
     [teamContext.away_team_id, 0]
@@ -298,13 +302,13 @@ function validateGoalCountAgainstScore(goals, teamContext, homeScore, awayScore)
   const homeGoalCount = goalCountByTeam.get(teamContext.home_team_id) || 0;
   const awayGoalCount = goalCountByTeam.get(teamContext.away_team_id) || 0;
 
-  if (homeGoalCount !== homeScore) {
+  if (homeGoalCount > homeScore || (!allowMissingGoals && homeGoalCount !== homeScore)) {
     throw createBusinessError(`主队得分为 ${homeScore}，但主队进球说明数量为 ${homeGoalCount}，两者必须一致`, {
       code: 'HOME_SCORE_GOAL_MISMATCH'
     });
   }
 
-  if (awayGoalCount !== awayScore) {
+  if (awayGoalCount > awayScore || (!allowMissingGoals && awayGoalCount !== awayScore)) {
     throw createBusinessError(`客队得分为 ${awayScore}，但客队进球说明数量为 ${awayGoalCount}，两者必须一致`, {
       code: 'AWAY_SCORE_GOAL_MISMATCH'
     });
@@ -385,6 +389,7 @@ function validateSelectedPlayers(options = {}) {
   };
 
   cards.forEach((card, index) => {
+    if (card.manager_key) return; // Manager identity is checked against the match's team in reportService.
     const playerInfo = playerLookup.get(card.team_player_id) || null;
     ensurePlayerIsAvailable(playerInfo, card.team_id, `第 ${index + 1} 条红黄牌记录`);
   });

@@ -2,7 +2,7 @@
 
 2026-10-15 本地扩展：模板现使用“比赛时间”，支持单时间或同日起止时间段；同场序可确认替换并保留报名及选派，旧表头仍兼容。最新规则及5230验收入口见[比赛时间与替换](schedule-time-replacement-verification.md)，下文保留首次发布记录。
 
-本文件记录 2026-10-14 本地开发与验收。用户已完成本地验收；无需新增数据库迁移，原业务库和原上传目录未用于测试。21:30 已完成服务器发布，详见[上线记录](https://github.com/Limgelir/TJ-RefWeb/blob/1013304/docs/schedule-imports-production-verification-20261014.md)。
+本文件记录 2026-10-14 本地开发与验收。用户已完成本地验收；无需新增数据库迁移，原业务库和原上传目录未用于测试。21:30 已完成服务器发布，详见[上线记录](schedule-imports-production-verification-20261014.md)。
 
 ## 使用
 
